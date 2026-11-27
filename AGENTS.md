@@ -28,3 +28,10 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Project rules
+- Business logic and access control live in Supabase (RLS + security-definer RPCs called from the browser client); app server functions only where Supabase cannot do it. Why: user preference, single source of truth.
+- Roles are per-organization in `user_roles`, never on profiles; role changes only via `set_member_role` RPC. Why: prevents privilege escalation.
+- Permissions are checked with `has_permission(org, perm)`; owners always pass. Why: editable per-organization permission matrix.
+- Money uses decimal.js in the frontend and numeric(14,4) in Postgres. Why: no float rounding errors.
+- Signed-in pages live under `src/routes/_authenticated/` (client-only gate); marketing pages are top-level SSR routes. Why: session lives in browser storage.
