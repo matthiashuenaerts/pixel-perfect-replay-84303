@@ -56,7 +56,7 @@ function Library() {
     const id = (slots as Record<string, string> | null)?.["front"];
     return mats.data?.find((m) => m.id === id)?.color ?? undefined;
   };
-  const setSearch = (patch: { [K in keyof Search]?: Search[K] | undefined }) => navigate({ to: ".", search: (prev) => ({ ...prev, ...patch }), replace: true });
+  const setSearch = (patch: { [K in keyof Search]?: Search[K] | undefined }) => navigate({ to: ".", search: (prev) => Object.fromEntries(Object.entries({ ...prev, ...patch }).filter(([, v]) => v !== undefined)) as Search, replace: true });
 
   async function duplicate(id: string) {
     const { data, error } = await supabase.rpc("duplicate_library_item", { _item: id, _org: orgId });
