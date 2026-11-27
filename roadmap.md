@@ -1,7 +1,10 @@
 # KitchenFlow roadmap
 
-- [x] Phase 1: Supabase foundation, auth, organizations, roles, permissions, invitations, audit log, app shell, public site.
-- [ ] Contact-form and invitation emails — waits on the user choosing an email provider (e.g. Resend) and a notification address.
-- [ ] Real plan prices on /pricing — waits on the user.
-- [ ] Signed-in flows verified end-to-end by the user (sandbox cannot sign in to external Supabase).
-- [ ] Phase 2 (library) — waits on user confirmation.
+- [x] Phase 1: foundation.
+- [ ] Phase 2: library — categories, collections, parametric cabinets/accessories, materials (PBR textures, prices), hardware, suppliers, storage uploads, CRUD, CSV import/export, global starter library (40+ cabinets) + duplicate to own library.
+- [ ] Phase 3: cost engine — formula engine (no eval, tested), components per item, labor operations, margin rules, per-item cost & sales price with decimal rounding.
+- [ ] Phase 4: projects, DXF import, 2D room editor, cabinet placement.
+- [ ] Phase 5: 3D view, materials, lighting, design rules, variants.
+- [ ] Phase 6: path-traced renders, cameras, gallery, showroom, share link.
+- [ ] Contact/invitation emails — waits on email provider choice.
+- [ ] Real plan prices — waits on user.
