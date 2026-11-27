@@ -1,29 +1,22 @@
-# Welcome to your Lovable project
+# KitchenFlow
 
-This project was built with [Lovable](https://lovable.dev).
+Multi-tenant SaaS for kitchen & interior companies. Phase 1 (foundation) is built.
 
-## Build with Lovable
+## Stack
+TanStack Start (React + TypeScript + Vite), Tailwind v4, shadcn/ui, TanStack Query, your own Supabase (Postgres, Auth, Storage).
+Access control and business rules live in Supabase: Row Level Security plus security-definer RPCs
+(`create_organization`, `create_invitation`, `accept_invitation`, `revoke_invitation`, `set_member_role`, `remove_member`, `has_permission`).
 
-Open your project in the [Lovable editor](https://lovable.dev) and keep building.
+## Setup
+1. Env vars (`.env`): `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `VITE_SUPABASE_PROJECT_ID`.
+2. Migrations live in `supabase/migrations/` — apply in order (`supabase db push`).
+3. Supabase dashboard → Authentication → URL Configuration: add your preview and published URLs plus `/reset-password` and `/invite/*` to Redirect URLs.
+4. Keep "Confirm email" on. Configure custom SMTP for production auth email volume.
+5. Optional Google login: enable the Google provider in Supabase, then ask for the button to be added.
 
-- **Ship faster**: describe what you want to build and Lovable handles the code.
-- **Stay in sync**: connect the project to GitHub and every change made in Lovable is committed straight to your repository.
-- **Full ownership**: this code is yours. Push to your repository and your changes sync back into Lovable, ready for your next prompt.
+## Tests
+`bunx vitest run` — role/permission rules mirror the database functions.
 
-## Development
-
-Prefer working locally? You need Node.js and npm — [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating).
-
-```sh
-git clone <this-repository-url>
-cd <repository-name>
-npm i
-npm run dev
-```
-
-## Built with
-
-- TanStack Start
-- TypeScript
-- React
-- Tailwind CSS
+## Not yet wired
+- Email notification for contact submissions (stored in `contact_submissions`; needs an email provider).
+- Invitation emails: an invite link is generated to copy and send manually until an email provider is chosen.
