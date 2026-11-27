@@ -85,6 +85,63 @@ export type Database = {
         }
         Relationships: []
       }
+      hardware: {
+        Row: {
+          category: string
+          created_at: string
+          deleted_at: string | null
+          id: string
+          name: string
+          organization_id: string | null
+          sku: string | null
+          supplier_id: string | null
+          unit: string
+          unit_price: number
+          updated_at: string
+        }
+        Insert: {
+          category?: string
+          created_at?: string
+          deleted_at?: string | null
+          id?: string
+          name: string
+          organization_id?: string | null
+          sku?: string | null
+          supplier_id?: string | null
+          unit?: string
+          unit_price?: number
+          updated_at?: string
+        }
+        Update: {
+          category?: string
+          created_at?: string
+          deleted_at?: string | null
+          id?: string
+          name?: string
+          organization_id?: string | null
+          sku?: string | null
+          supplier_id?: string | null
+          unit?: string
+          unit_price?: number
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "hardware_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "hardware_supplier_id_fkey"
+            columns: ["supplier_id"]
+            isOneToOne: false
+            referencedRelation: "suppliers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       invitations: {
         Row: {
           accepted_at: string | null
@@ -131,6 +188,528 @@ export type Database = {
             columns: ["organization_id"]
             isOneToOne: false
             referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      labor_operations: {
+        Row: {
+          created_at: string
+          deleted_at: string | null
+          hourly_rate: number
+          id: string
+          name: string
+          organization_id: string | null
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          deleted_at?: string | null
+          hourly_rate?: number
+          id?: string
+          name: string
+          organization_id?: string | null
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          deleted_at?: string | null
+          hourly_rate?: number
+          id?: string
+          name?: string
+          organization_id?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "labor_operations_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      library_categories: {
+        Row: {
+          created_at: string
+          id: string
+          name: string
+          organization_id: string | null
+          slug: string
+          sort: number
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          name: string
+          organization_id?: string | null
+          slug: string
+          sort?: number
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          name?: string
+          organization_id?: string | null
+          slug?: string
+          sort?: number
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "library_categories_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      library_collections: {
+        Row: {
+          created_at: string
+          description: string | null
+          id: string
+          name: string
+          organization_id: string | null
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          description?: string | null
+          id?: string
+          name: string
+          organization_id?: string | null
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          description?: string | null
+          id?: string
+          name?: string
+          organization_id?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "library_collections_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      library_item_components: {
+        Row: {
+          created_at: string
+          hardware_id: string | null
+          id: string
+          item_id: string
+          kind: string
+          label: string
+          labor_operation_id: string | null
+          material_id: string | null
+          material_slot: string | null
+          organization_id: string | null
+          quantity_formula: string
+          sort: number
+          unit_cost: number | null
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          hardware_id?: string | null
+          id?: string
+          item_id: string
+          kind: string
+          label: string
+          labor_operation_id?: string | null
+          material_id?: string | null
+          material_slot?: string | null
+          organization_id?: string | null
+          quantity_formula?: string
+          sort?: number
+          unit_cost?: number | null
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          hardware_id?: string | null
+          id?: string
+          item_id?: string
+          kind?: string
+          label?: string
+          labor_operation_id?: string | null
+          material_id?: string | null
+          material_slot?: string | null
+          organization_id?: string | null
+          quantity_formula?: string
+          sort?: number
+          unit_cost?: number | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "library_item_components_hardware_id_fkey"
+            columns: ["hardware_id"]
+            isOneToOne: false
+            referencedRelation: "hardware"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "library_item_components_item_id_fkey"
+            columns: ["item_id"]
+            isOneToOne: false
+            referencedRelation: "library_items"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "library_item_components_labor_operation_id_fkey"
+            columns: ["labor_operation_id"]
+            isOneToOne: false
+            referencedRelation: "labor_operations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "library_item_components_material_id_fkey"
+            columns: ["material_id"]
+            isOneToOne: false
+            referencedRelation: "materials"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "library_item_components_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      library_items: {
+        Row: {
+          category_id: string | null
+          collection_id: string | null
+          created_at: string
+          deleted_at: string | null
+          depth_max: number
+          depth_min: number
+          depth_mm: number
+          depth_step: number
+          description: string | null
+          door_count: number
+          drawer_count: number
+          glb_path: string | null
+          height_max: number
+          height_min: number
+          height_mm: number
+          height_step: number
+          id: string
+          image_path: string | null
+          material_slots: Json
+          mount: string
+          name: string
+          organization_id: string | null
+          shelf_count: number
+          sku: string | null
+          source_item_id: string | null
+          tags: string[]
+          updated_at: string
+          version: number
+          width_max: number
+          width_min: number
+          width_mm: number
+          width_step: number
+        }
+        Insert: {
+          category_id?: string | null
+          collection_id?: string | null
+          created_at?: string
+          deleted_at?: string | null
+          depth_max?: number
+          depth_min?: number
+          depth_mm?: number
+          depth_step?: number
+          description?: string | null
+          door_count?: number
+          drawer_count?: number
+          glb_path?: string | null
+          height_max?: number
+          height_min?: number
+          height_mm?: number
+          height_step?: number
+          id?: string
+          image_path?: string | null
+          material_slots?: Json
+          mount?: string
+          name: string
+          organization_id?: string | null
+          shelf_count?: number
+          sku?: string | null
+          source_item_id?: string | null
+          tags?: string[]
+          updated_at?: string
+          version?: number
+          width_max?: number
+          width_min?: number
+          width_mm?: number
+          width_step?: number
+        }
+        Update: {
+          category_id?: string | null
+          collection_id?: string | null
+          created_at?: string
+          deleted_at?: string | null
+          depth_max?: number
+          depth_min?: number
+          depth_mm?: number
+          depth_step?: number
+          description?: string | null
+          door_count?: number
+          drawer_count?: number
+          glb_path?: string | null
+          height_max?: number
+          height_min?: number
+          height_mm?: number
+          height_step?: number
+          id?: string
+          image_path?: string | null
+          material_slots?: Json
+          mount?: string
+          name?: string
+          organization_id?: string | null
+          shelf_count?: number
+          sku?: string | null
+          source_item_id?: string | null
+          tags?: string[]
+          updated_at?: string
+          version?: number
+          width_max?: number
+          width_min?: number
+          width_mm?: number
+          width_step?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "library_items_category_id_fkey"
+            columns: ["category_id"]
+            isOneToOne: false
+            referencedRelation: "library_categories"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "library_items_collection_id_fkey"
+            columns: ["collection_id"]
+            isOneToOne: false
+            referencedRelation: "library_collections"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "library_items_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "library_items_source_item_id_fkey"
+            columns: ["source_item_id"]
+            isOneToOne: false
+            referencedRelation: "library_items"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      margin_rules: {
+        Row: {
+          category_id: string | null
+          created_at: string
+          id: string
+          item_id: string | null
+          markup_pct: number
+          organization_id: string
+          scope: string
+          updated_at: string
+        }
+        Insert: {
+          category_id?: string | null
+          created_at?: string
+          id?: string
+          item_id?: string | null
+          markup_pct: number
+          organization_id: string
+          scope: string
+          updated_at?: string
+        }
+        Update: {
+          category_id?: string | null
+          created_at?: string
+          id?: string
+          item_id?: string | null
+          markup_pct?: number
+          organization_id?: string
+          scope?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "margin_rules_category_id_fkey"
+            columns: ["category_id"]
+            isOneToOne: false
+            referencedRelation: "library_categories"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "margin_rules_item_id_fkey"
+            columns: ["item_id"]
+            isOneToOne: false
+            referencedRelation: "library_items"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "margin_rules_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      material_prices: {
+        Row: {
+          created_at: string
+          id: string
+          material_id: string
+          organization_id: string | null
+          price: number
+          unit: string
+          updated_at: string
+          valid_from: string
+          waste_pct: number
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          material_id: string
+          organization_id?: string | null
+          price?: number
+          unit?: string
+          updated_at?: string
+          valid_from?: string
+          waste_pct?: number
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          material_id?: string
+          organization_id?: string | null
+          price?: number
+          unit?: string
+          updated_at?: string
+          valid_from?: string
+          waste_pct?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "material_prices_material_id_fkey"
+            columns: ["material_id"]
+            isOneToOne: true
+            referencedRelation: "materials"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "material_prices_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      materials: {
+        Row: {
+          albedo_path: string | null
+          code: string | null
+          color: string
+          created_at: string
+          deleted_at: string | null
+          has_grain: boolean
+          id: string
+          kind: string
+          metalness: number
+          name: string
+          normal_path: string | null
+          organization_id: string | null
+          roughness: number
+          roughness_path: string | null
+          sheet_length_mm: number | null
+          sheet_width_mm: number | null
+          supplier_id: string | null
+          texture_scale_mm: number
+          thickness_mm: number | null
+          updated_at: string
+        }
+        Insert: {
+          albedo_path?: string | null
+          code?: string | null
+          color?: string
+          created_at?: string
+          deleted_at?: string | null
+          has_grain?: boolean
+          id?: string
+          kind?: string
+          metalness?: number
+          name: string
+          normal_path?: string | null
+          organization_id?: string | null
+          roughness?: number
+          roughness_path?: string | null
+          sheet_length_mm?: number | null
+          sheet_width_mm?: number | null
+          supplier_id?: string | null
+          texture_scale_mm?: number
+          thickness_mm?: number | null
+          updated_at?: string
+        }
+        Update: {
+          albedo_path?: string | null
+          code?: string | null
+          color?: string
+          created_at?: string
+          deleted_at?: string | null
+          has_grain?: boolean
+          id?: string
+          kind?: string
+          metalness?: number
+          name?: string
+          normal_path?: string | null
+          organization_id?: string | null
+          roughness?: number
+          roughness_path?: string | null
+          sheet_length_mm?: number | null
+          sheet_width_mm?: number | null
+          supplier_id?: string | null
+          texture_scale_mm?: number
+          thickness_mm?: number | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "materials_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "materials_supplier_id_fkey"
+            columns: ["supplier_id"]
+            isOneToOne: false
+            referencedRelation: "suppliers"
             referencedColumns: ["id"]
           },
         ]
@@ -293,6 +872,50 @@ export type Database = {
         }
         Relationships: []
       }
+      suppliers: {
+        Row: {
+          created_at: string
+          deleted_at: string | null
+          email: string | null
+          id: string
+          name: string
+          notes: string | null
+          organization_id: string | null
+          phone: string | null
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          deleted_at?: string | null
+          email?: string | null
+          id?: string
+          name: string
+          notes?: string | null
+          organization_id?: string | null
+          phone?: string | null
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          deleted_at?: string | null
+          email?: string | null
+          id?: string
+          name?: string
+          notes?: string | null
+          organization_id?: string | null
+          phone?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "suppliers_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       user_roles: {
         Row: {
           created_at: string
@@ -331,6 +954,8 @@ export type Database = {
     }
     Functions: {
       accept_invitation: { Args: { _token: string }; Returns: string }
+      can_read_costs: { Args: { _org: string }; Returns: boolean }
+      can_read_scope: { Args: { _org: string }; Returns: boolean }
       create_invitation: {
         Args: {
           _email: string
@@ -341,6 +966,10 @@ export type Database = {
       }
       create_organization: {
         Args: { _language?: string; _name: string }
+        Returns: string
+      }
+      duplicate_library_item: {
+        Args: { _item: string; _org: string }
         Returns: string
       }
       has_permission: {
