@@ -1,7 +1,7 @@
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
-import { LayoutDashboard, Building2, Users, ShieldCheck, ScrollText, UserRound, LogOut, Moon, Sun, Check, ChevronsUpDown, Plus } from "lucide-react";
+import { Library, Layers, Wrench, Hammer, Truck, Percent, LineChart, LayoutDashboard, Building2, Users, ShieldCheck, ScrollText, UserRound, LogOut, Moon, Sun, Check, ChevronsUpDown, Plus } from "lucide-react";
 import {
   Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarHeader,
   SidebarInset, SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarProvider, SidebarTrigger,
@@ -14,7 +14,18 @@ import { supabase } from "@/integrations/supabase/client";
 import { setActiveOrgId, useActiveOrg } from "@/lib/org";
 import type { Permission } from "@/lib/permissions";
 
-const NAV: { to: "/dashboard" | "/settings" | "/team" | "/permissions" | "/audit"; label: string; icon: typeof Users; perm?: Permission }[] = [
+type NavTo = "/dashboard" | "/settings" | "/team" | "/permissions" | "/audit" | "/library" | "/materials" | "/hardware" | "/labor" | "/suppliers" | "/margins" | "/simulator";
+type NavItem = { to: NavTo; label: string; icon: typeof Users; perm?: Permission };
+const LIB_NAV: NavItem[] = [
+  { to: "/library", label: "Cabinets & accessories", icon: Library },
+  { to: "/materials", label: "Materials", icon: Layers },
+  { to: "/hardware", label: "Hardware", icon: Wrench, perm: "costs.view" },
+  { to: "/labor", label: "Labour", icon: Hammer, perm: "costs.view" },
+  { to: "/suppliers", label: "Suppliers", icon: Truck },
+  { to: "/margins", label: "Margins", icon: Percent, perm: "costs.view" },
+  { to: "/simulator", label: "Cost simulation", icon: LineChart, perm: "costs.view" },
+];
+const NAV: NavItem[] = [
   { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { to: "/settings", label: "Organization", icon: Building2 },
   { to: "/team", label: "Team", icon: Users },
@@ -75,6 +86,20 @@ export function AppShell({ children }: { children: ReactNode }) {
           </DropdownMenu>
         </SidebarHeader>
         <SidebarContent>
+          <SidebarGroup>
+            <SidebarGroupLabel>Library & pricing</SidebarGroupLabel>
+            <SidebarGroupContent>
+              <SidebarMenu>
+                {LIB_NAV.filter((n) => !n.perm || can(n.perm)).map((n) => (
+                  <SidebarMenuItem key={n.to}>
+                    <SidebarMenuButton asChild isActive={pathname === n.to || pathname.startsWith(n.to + "/")}>
+                      <Link to={n.to}><n.icon /> <span>{n.label}</span></Link>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                ))}
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
           <SidebarGroup>
             <SidebarGroupLabel>Workspace</SidebarGroupLabel>
             <SidebarGroupContent>

@@ -1,0 +1,197 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { Copy, Pencil, Plus, Upload } from "lucide-react";
+import { toast } from "sonner";
+import { PageHeader } from "@/components/app/AppShell";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
+import { supabase } from "@/integrations/supabase/client";
+import { materialsQuery, suppliersQuery, uploadLibraryFile, useSignedUrl, type Material } from "@/lib/library";
+import { useActiveOrg } from "@/lib/org";
+
+export const Route = createFileRoute("/_authenticated/materials")({
+  head: () => ({ meta: [{ title: "Materials · KitchenFlow" }] }),
+  component: Materials,
+});
+
+const KINDS = ["board", "front", "worktop", "edge", "glass", "metal", "other"];
+const UNITS = ["m2", "m", "piece", "sheet"];
+type Form = {
+  id?: string; name: string; code: string; kind: string; supplier_id: string; thickness_mm: string; sheet_length_mm: string; sheet_width_mm: string;
+  has_grain: boolean; color: string; roughness: string; metalness: string; texture_scale_mm: string;
+  albedo_path: string | null; normal_path: string | null; roughness_path: string | null;
+  price: string; unit: string; waste_pct: string; valid_from: string;
+};
+const empty: Form = { name: "", code: "", kind: "board", supplier_id: "", thickness_mm: "18", sheet_length_mm: "2800", sheet_width_mm: "2070", has_grain: false, color: "#c8b8a2", roughness: "0.6", metalness: "0", texture_scale_mm: "1000", albedo_path: null, normal_path: null, roughness_path: null, price: "0", unit: "m2", waste_pct: "10", valid_from: new Date().toISOString().slice(0, 10) };
+
+function Materials() {
+  const { org, can } = useActiveOrg();
+  const orgId = org?.id ?? "";
+  const qc = useQueryClient();
+  const mats = useQuery({ ...materialsQuery(orgId), enabled: !!org });
+  const sup = useQuery({ ...suppliersQuery(orgId), enabled: !!org });
+  const [kind, setKind] = useState("all");
+  const [form, setForm] = useState<Form | null>(null);
+  const [busy, setBusy] = useState(false);
+  const costs = can("costs.view"), manage = can("library.manage");
+  if (!org) return null;
+  const list = (mats.data ?? []).filter((m) => kind === "all" || m.kind === kind);
+
+  const fromMaterial = (m: Material, copy: boolean): Form => ({
+    ...(copy ? {} : { id: m.id }), name: copy ? m.name : m.name, code: m.code ?? "", kind: m.kind, supplier_id: m.supplier_id ?? "",
+    thickness_mm: String(m.thickness_mm ?? ""), sheet_length_mm: String(m.sheet_length_mm ?? ""), sheet_width_mm: String(m.sheet_width_mm ?? ""),
+    has_grain: m.has_grain, color: m.color, roughness: String(m.roughness), metalness: String(m.metalness), texture_scale_mm: String(m.texture_scale_mm),
+    albedo_path: copy ? null : m.albedo_path, normal_path: copy ? null : m.normal_path, roughness_path: copy ? null : m.roughness_path,
+    price: String(m.price?.price ?? 0), unit: m.price?.unit ?? "m2", waste_pct: String(m.price?.waste_pct ?? 0), valid_from: m.price?.valid_from ?? empty.valid_from,
+  });
+
+  async function upload(slot: "albedo_path" | "normal_path" | "roughness_path", file: File) {
+    try {
+      const img = await new Promise<HTMLImageElement>((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = URL.createObjectURL(file); });
+      if (img.width > 4096 || img.height > 4096) { toast.error("Textures can be at most 4096 × 4096 px"); return; }
+      const path = await uploadLibraryFile(orgId, "textures", file);
+      setForm((f) => (f ? { ...f, [slot]: path } : f));
+    } catch (e) { toast.error(e instanceof Error ? e.message : "Upload failed"); }
+  }
+
+  async function save() {
+    if (!form) return;
+    const dec = (v: string, label: string, min = 0, max = Infinity) => {
+      const n = Number(v.replace(",", "."));
+      if (v.trim() === "" ) return null;
+      if (Number.isNaN(n) || n < min || n > max) throw new Error(`${label} is not valid`);
+      return n;
+    };
+    try {
+      if (!form.name.trim()) throw new Error("Name is required");
+      const m = {
+        organization_id: orgId, name: form.name.trim(), code: form.code || null, kind: form.kind, supplier_id: form.supplier_id || null,
+        thickness_mm: dec(form.thickness_mm, "Thickness"), sheet_length_mm: dec(form.sheet_length_mm, "Sheet length"), sheet_width_mm: dec(form.sheet_width_mm, "Sheet width"),
+        has_grain: form.has_grain, color: /^#[0-9a-f]{6}$/i.test(form.color) ? form.color : "#c8b8a2",
+        roughness: dec(form.roughness, "Roughness", 0, 1) ?? 0.6, metalness: dec(form.metalness, "Metalness", 0, 1) ?? 0, texture_scale_mm: dec(form.texture_scale_mm, "Texture scale", 1) ?? 1000,
+        albedo_path: form.albedo_path, normal_path: form.normal_path, roughness_path: form.roughness_path,
+      };
+      setBusy(true);
+      let id = form.id;
+      if (id) { const r = await supabase.from("materials").update(m).eq("id", id); if (r.error) throw r.error; }
+      else { const r = await supabase.from("materials").insert(m).select("id").single(); if (r.error) throw r.error; id = r.data.id; }
+      if (costs) {
+        const r = await supabase.from("material_prices").upsert({ material_id: id, organization_id: orgId, price: dec(form.price, "Price") ?? 0, unit: form.unit, waste_pct: dec(form.waste_pct, "Waste", 0, 100) ?? 0, valid_from: form.valid_from }, { onConflict: "material_id" });
+        if (r.error) throw r.error;
+      }
+      await qc.invalidateQueries({ queryKey: ["lib", "materials"] });
+      setForm(null);
+      toast.success("Material saved");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not save");
+    } finally { setBusy(false); }
+  }
+
+  const set = (k: keyof Form) => (e: React.ChangeEvent<HTMLInputElement>) => setForm((f) => (f ? { ...f, [k]: e.target.value } : f));
+
+  return (
+    <>
+      <PageHeader title="Materials" description="Boards, fronts, worktops, edge banding, glass and metal — with PBR textures and prices.">
+        {manage && <Button size="sm" onClick={() => setForm({ ...empty })}><Plus /> New material</Button>}
+      </PageHeader>
+      <div className="mb-4 flex flex-wrap gap-2">
+        {["all", ...KINDS].map((k) => <Button key={k} size="sm" variant={kind === k ? "default" : "outline"} onClick={() => setKind(k)} className="capitalize">{k}</Button>)}
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        {list.map((m) => (
+          <Card key={m.id} className="overflow-hidden">
+            <Swatch m={m} />
+            <div className="space-y-1 p-4">
+              <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2"><p className="truncate font-medium">{m.name}</p><Badge variant={m.organization_id ? "default" : "secondary"}>{m.organization_id ? "Mine" : "Starter"}</Badge></div>
+              <p className="text-xs text-muted-foreground capitalize">{m.kind}{m.thickness_mm ? ` · ${m.thickness_mm} mm` : ""}{m.has_grain ? " · grain" : ""}</p>
+              {costs && m.price && <p className="text-sm">€ {Number(m.price.price).toFixed(2)} / {m.price.unit} <span className="text-xs text-muted-foreground">+{Number(m.price.waste_pct)}% waste</span></p>}
+              {manage && (
+                <div className="pt-1">
+                  {m.organization_id ? <Button size="sm" variant="ghost" className="px-0" onClick={() => setForm(fromMaterial(m, false))}><Pencil /> Edit</Button>
+                    : <Button size="sm" variant="ghost" className="px-0" onClick={() => setForm(fromMaterial(m, true))}><Copy /> Copy to my materials</Button>}
+                </div>
+              )}
+            </div>
+          </Card>
+        ))}
+      </div>
+
+      <Dialog open={!!form} onOpenChange={(o) => !o && setForm(null)}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+          <DialogHeader><DialogTitle>{form?.id ? "Edit material" : "New material"}</DialogTitle></DialogHeader>
+          {form && (
+            <div className="grid gap-4 sm:grid-cols-2">
+              <F l="Name" id="m-name"><Input id="m-name" value={form.name} onChange={set("name")} /></F>
+              <F l="Code" id="m-code"><Input id="m-code" value={form.code} onChange={set("code")} /></F>
+              <F l="Type" id="m-kind">
+                <Select value={form.kind} onValueChange={(v) => setForm({ ...form, kind: v })}><SelectTrigger id="m-kind" className="capitalize"><SelectValue /></SelectTrigger>
+                  <SelectContent>{KINDS.map((k) => <SelectItem key={k} value={k} className="capitalize">{k}</SelectItem>)}</SelectContent></Select>
+              </F>
+              <F l="Supplier" id="m-sup">
+                <Select value={form.supplier_id || "__none"} onValueChange={(v) => setForm({ ...form, supplier_id: v === "__none" ? "" : v })}><SelectTrigger id="m-sup"><SelectValue /></SelectTrigger>
+                  <SelectContent><SelectItem value="__none">None</SelectItem>{sup.data?.map((s) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}</SelectContent></Select>
+              </F>
+              <F l="Thickness (mm)" id="m-th"><Input id="m-th" inputMode="decimal" value={form.thickness_mm} onChange={set("thickness_mm")} /></F>
+              <div className="grid grid-cols-2 gap-2">
+                <F l="Sheet length" id="m-sl"><Input id="m-sl" inputMode="numeric" value={form.sheet_length_mm} onChange={set("sheet_length_mm")} /></F>
+                <F l="Sheet width" id="m-sw"><Input id="m-sw" inputMode="numeric" value={form.sheet_width_mm} onChange={set("sheet_width_mm")} /></F>
+              </div>
+              <div className="flex items-center gap-3"><Switch id="m-grain" checked={form.has_grain} onCheckedChange={(v) => setForm({ ...form, has_grain: v })} /><Label htmlFor="m-grain">Has grain direction</Label></div>
+              <F l="Base colour" id="m-col"><div className="flex gap-2"><input aria-label="Pick colour" type="color" value={form.color} onChange={set("color")} className="h-9 w-12 rounded border border-input" /><Input id="m-col" value={form.color} onChange={set("color")} /></div></F>
+              <F l="Roughness (0–1)" id="m-r"><Input id="m-r" inputMode="decimal" value={form.roughness} onChange={set("roughness")} /></F>
+              <F l="Metalness (0–1)" id="m-mt"><Input id="m-mt" inputMode="decimal" value={form.metalness} onChange={set("metalness")} /></F>
+              <F l="Texture real-world size (mm)" id="m-ts"><Input id="m-ts" inputMode="numeric" value={form.texture_scale_mm} onChange={set("texture_scale_mm")} /></F>
+              <div className="sm:col-span-2 grid gap-3 sm:grid-cols-3">
+                {(["albedo_path", "normal_path", "roughness_path"] as const).map((s) => (
+                  <TextureSlot key={s} label={s === "albedo_path" ? "Colour map" : s === "normal_path" ? "Normal map" : "Roughness map"} path={form[s]} onFile={(file) => upload(s, file)} onClear={() => setForm({ ...form, [s]: null })} />
+                ))}
+              </div>
+              {costs && (
+                <>
+                  <F l="Price (€)" id="m-p"><Input id="m-p" inputMode="decimal" value={form.price} onChange={set("price")} /></F>
+                  <F l="Price unit" id="m-u">
+                    <Select value={form.unit} onValueChange={(v) => setForm({ ...form, unit: v })}><SelectTrigger id="m-u"><SelectValue /></SelectTrigger>
+                      <SelectContent>{UNITS.map((u) => <SelectItem key={u} value={u}>{u === "m2" ? "per m²" : `per ${u}`}</SelectItem>)}</SelectContent></Select>
+                  </F>
+                  <F l="Waste / offcut (%)" id="m-w"><Input id="m-w" inputMode="decimal" value={form.waste_pct} onChange={set("waste_pct")} /></F>
+                  <F l="Price valid from" id="m-vf"><Input id="m-vf" type="date" value={form.valid_from} onChange={set("valid_from")} /></F>
+                </>
+              )}
+            </div>
+          )}
+          <DialogFooter><Button variant="outline" onClick={() => setForm(null)}>Cancel</Button><Button onClick={save} disabled={busy}>Save</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+function Swatch({ m }: { m: Material }) {
+  const url = useSignedUrl(m.albedo_path);
+  return <div className="h-24" style={{ background: url.data ? `url(${url.data}) center/cover` : `linear-gradient(135deg, ${m.color}, color-mix(in oklab, ${m.color} 70%, black))` }} aria-hidden="true" />;
+}
+
+function TextureSlot({ label, path, onFile, onClear }: { label: string; path: string | null; onFile: (f: File) => void; onClear: () => void }) {
+  const url = useSignedUrl(path);
+  return (
+    <div className="space-y-1.5">
+      <p className="text-sm font-medium">{label}</p>
+      <div className="h-20 rounded-md border border-dashed border-border bg-muted" style={url.data ? { background: `url(${url.data}) center/cover` } : undefined} />
+      <div className="flex gap-2">
+        <label className="inline-flex cursor-pointer items-center gap-1 text-xs hover:underline"><Upload className="size-3" /> Upload<input type="file" accept="image/*" className="sr-only" onChange={(e) => { const f = e.target.files?.[0]; if (f) onFile(f); e.target.value = ""; }} /></label>
+        {path && <button type="button" className="text-xs text-muted-foreground hover:underline" onClick={onClear}>Remove</button>}
+      </div>
+    </div>
+  );
+}
+
+function F({ l, id, children }: { l: string; id: string; children: React.ReactNode }) {
+  return <div className="space-y-1.5"><Label htmlFor={id}>{l}</Label>{children}</div>;
+}

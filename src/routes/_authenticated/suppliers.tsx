@@ -1,0 +1,29 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
+import { PageHeader } from "@/components/app/AppShell";
+import { CrudTable } from "@/components/app/CrudTable";
+import { suppliersQuery } from "@/lib/library";
+import { useActiveOrg } from "@/lib/org";
+
+export const Route = createFileRoute("/_authenticated/suppliers")({
+  head: () => ({ meta: [{ title: "Suppliers · KitchenFlow" }] }),
+  component: Page,
+});
+
+function Page() {
+  const { org, can } = useActiveOrg();
+  const orgId = org?.id ?? "";
+  const rows = useQuery({ ...suppliersQuery(orgId), enabled: !!org });
+  if (!org) return null;
+  return (
+    <>
+      <PageHeader title="Suppliers" description="Who you buy boards, fronts, worktops and hardware from." />
+      <CrudTable table="suppliers" noun="supplier" orgId={orgId} canEdit={can("library.manage")} queryKey={["lib", "suppliers"]} rows={rows.data ?? []} fields={[
+        { key: "name", label: "Name", required: true },
+        { key: "email", label: "Email" },
+        { key: "phone", label: "Phone" },
+        { key: "notes", label: "Notes" },
+      ]} />
+    </>
+  );
+}

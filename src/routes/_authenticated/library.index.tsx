@@ -1,0 +1,180 @@
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMemo, useRef, useState } from "react";
+import { Copy, Download, Plus, Search, Upload } from "lucide-react";
+import { toast } from "sonner";
+import { PageHeader } from "@/components/app/AppShell";
+import { CabinetElevation } from "@/components/app/CabinetElevation";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { supabase } from "@/integrations/supabase/client";
+import { categoriesQuery, collectionsQuery, download, itemsQuery, materialsQuery, parseCsv, toCsv } from "@/lib/library";
+import { useActiveOrg } from "@/lib/org";
+
+type Search = { q?: string; cat?: string; scope?: "all" | "starter" | "mine" };
+export const Route = createFileRoute("/_authenticated/library/")({
+  validateSearch: (s: Record<string, unknown>): Search => ({
+    ...(typeof s["q"] === "string" && s["q"] ? { q: s["q"] } : {}),
+    ...(typeof s["cat"] === "string" && s["cat"] ? { cat: s["cat"] } : {}),
+    ...(s["scope"] === "starter" || s["scope"] === "mine" ? { scope: s["scope"] } : {}),
+  }),
+  head: () => ({ meta: [{ title: "Library · KitchenFlow" }] }),
+  component: Library,
+});
+
+function Library() {
+  const { org, can } = useActiveOrg();
+  const orgId = org?.id ?? "";
+  const { q = "", cat = "all", scope = "all" } = Route.useSearch();
+  const navigate = Route.useNavigate();
+  const nav = useNavigate();
+  const qc = useQueryClient();
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const items = useQuery({ ...itemsQuery(orgId), enabled: !!org });
+  const cats = useQuery({ ...categoriesQuery(orgId), enabled: !!org });
+  const cols = useQuery({ ...collectionsQuery(orgId), enabled: !!org });
+  const mats = useQuery({ ...materialsQuery(orgId), enabled: !!org });
+  const manage = can("library.manage");
+
+  const filtered = useMemo(() => {
+    const s = q.toLowerCase();
+    return (items.data ?? []).filter(
+      (i) =>
+        (cat === "all" || i.category_id === cat) &&
+        (scope === "all" || (scope === "starter" ? i.organization_id === null : i.organization_id === orgId)) &&
+        (!s || i.name.toLowerCase().includes(s) || (i.sku ?? "").toLowerCase().includes(s) || i.tags.some((t) => t.toLowerCase().includes(s))),
+    );
+  }, [items.data, q, cat, scope, orgId]);
+  if (!org) return null;
+
+  const catName = (id: string | null) => cats.data?.find((c) => c.id === id)?.name ?? "—";
+  const frontColor = (slots: unknown) => {
+    const id = (slots as Record<string, string> | null)?.["front"];
+    return mats.data?.find((m) => m.id === id)?.color ?? undefined;
+  };
+  const setSearch = (patch: { [K in keyof Search]?: Search[K] | undefined }) => navigate({ to: ".", search: (prev) => ({ ...prev, ...patch }), replace: true });
+
+  async function duplicate(id: string) {
+    const { data, error } = await supabase.rpc("duplicate_library_item", { _item: id, _org: orgId });
+    if (error) { toast.error(error.message); return; }
+    await qc.invalidateQueries({ queryKey: ["lib"] });
+    toast.success("Added to your library");
+    nav({ to: "/library/$itemId", params: { itemId: data } });
+  }
+  async function createNew() {
+    const { data, error } = await supabase.from("library_items").insert({ organization_id: orgId, name: "New cabinet", category_id: cats.data?.[0]?.id ?? null }).select("id").single();
+    if (error) { toast.error(error.message); return; }
+    await qc.invalidateQueries({ queryKey: ["lib", "items"] });
+    nav({ to: "/library/$itemId", params: { itemId: data.id } });
+  }
+  function exportCsv() {
+    download(
+      "kitchenflow-library.csv",
+      toCsv(filtered.map((i) => ({
+        name: i.name, sku: i.sku, category: cats.data?.find((c) => c.id === i.category_id)?.slug ?? "", collection: cols.data?.find((c) => c.id === i.collection_id)?.name ?? "",
+        description: i.description, tags: i.tags, mount: i.mount, width: i.width_mm, width_min: i.width_min, width_max: i.width_max, width_step: i.width_step,
+        height: i.height_mm, height_min: i.height_min, height_max: i.height_max, height_step: i.height_step, depth: i.depth_mm, depth_min: i.depth_min, depth_max: i.depth_max, depth_step: i.depth_step,
+        doors: i.door_count, drawers: i.drawer_count, shelves: i.shelf_count,
+      }))),
+    );
+  }
+  async function importCsv(file: File) {
+    setBusy(true);
+    try {
+      const rows = parseCsv(await file.text());
+      if (!rows.length) throw new Error("The file has no rows");
+      const n = (v: string | undefined, d: number) => (v && !Number.isNaN(Number(v)) ? Math.round(Number(v)) : d);
+      const payload = rows.map((r, idx) => {
+        if (!r["name"]) throw new Error(`Row ${idx + 2}: name is required`);
+        const w = n(r["width"], 600), h = n(r["height"], 720), d = n(r["depth"], 560);
+        return {
+          organization_id: orgId, name: r["name"], sku: r["sku"] || null, description: r["description"] || null,
+          category_id: cats.data?.find((c) => c.slug === r["category"] || c.name === r["category"])?.id ?? null,
+          collection_id: cols.data?.find((c) => c.name === r["collection"])?.id ?? null,
+          tags: (r["tags"] ?? "").split("|").map((t) => t.trim()).filter(Boolean),
+          mount: ["floor", "wall", "tall", "worktop", "free"].includes(r["mount"] ?? "") ? r["mount"]! : "floor",
+          width_mm: w, width_min: n(r["width_min"], Math.min(w, 300)), width_max: n(r["width_max"], Math.max(w, 1200)), width_step: n(r["width_step"], 10),
+          height_mm: h, height_min: n(r["height_min"], Math.min(h, 300)), height_max: n(r["height_max"], Math.max(h, 2400)), height_step: n(r["height_step"], 10),
+          depth_mm: d, depth_min: n(r["depth_min"], Math.min(d, 200)), depth_max: n(r["depth_max"], Math.max(d, 700)), depth_step: n(r["depth_step"], 10),
+          door_count: n(r["doors"], 1), drawer_count: n(r["drawers"], 0), shelf_count: n(r["shelves"], 1),
+        };
+      });
+      const { error } = await supabase.from("library_items").insert(payload);
+      if (error) throw error;
+      await qc.invalidateQueries({ queryKey: ["lib", "items"] });
+      toast.success(`Imported ${payload.length} items`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Import failed");
+    } finally {
+      setBusy(false);
+      if (fileRef.current) fileRef.current.value = "";
+    }
+  }
+
+  return (
+    <>
+      <PageHeader title="Library" description="Cabinets and accessories. Starter items are shared; duplicate one to change it.">
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" size="sm" onClick={exportCsv}><Download /> Export CSV</Button>
+          {manage && (
+            <>
+              <Button variant="outline" size="sm" disabled={busy} onClick={() => fileRef.current?.click()}><Upload /> Import CSV</Button>
+              <input ref={fileRef} type="file" accept=".csv,text/csv" className="hidden" onChange={(e) => e.target.files?.[0] && importCsv(e.target.files[0])} />
+              <Button size="sm" onClick={createNew}><Plus /> New item</Button>
+            </>
+          )}
+        </div>
+      </PageHeader>
+      <div className="mb-6 grid gap-3 sm:grid-cols-[minmax(0,1fr)_220px_160px]">
+        <div className="relative">
+          <Search className="absolute top-2.5 left-3 size-4 text-muted-foreground" />
+          <Input aria-label="Search library" placeholder="Search name, SKU or tag" className="pl-9" defaultValue={q} onChange={(e) => setSearch({ q: e.target.value || undefined })} />
+        </div>
+        <Select value={cat} onValueChange={(v) => setSearch({ cat: v === "all" ? undefined : v })}>
+          <SelectTrigger aria-label="Category"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All categories</SelectItem>
+            {cats.data?.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}
+          </SelectContent>
+        </Select>
+        <Select value={scope} onValueChange={(v) => setSearch({ scope: v === "all" ? undefined : (v as Search["scope"]) })}>
+          <SelectTrigger aria-label="Source"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All items</SelectItem>
+            <SelectItem value="starter">Starter library</SelectItem>
+            <SelectItem value="mine">My library</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+      <p className="mb-3 text-sm text-muted-foreground">{filtered.length} items</p>
+      {items.isLoading ? <p className="text-muted-foreground">Loading…</p> : filtered.length === 0 ? (
+        <Card className="p-10 text-center text-muted-foreground">No items match these filters.</Card>
+      ) : (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          {filtered.map((i) => (
+            <Card key={i.id} className="flex flex-col overflow-hidden">
+              <Link to="/library/$itemId" params={{ itemId: i.id }} className="block bg-secondary/50 p-4">
+                <CabinetElevation w={i.width_mm} h={i.height_mm} doors={i.door_count} drawers={i.drawer_count} mount={i.mount} color={frontColor(i.material_slots)} className="mx-auto h-32" />
+              </Link>
+              <div className="flex flex-1 flex-col gap-1 p-4">
+                <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
+                  <Link to="/library/$itemId" params={{ itemId: i.id }} className="min-w-0 font-medium hover:underline"><span className="line-clamp-2">{i.name}</span></Link>
+                  <Badge variant={i.organization_id ? "default" : "secondary"} className="shrink-0">{i.organization_id ? "Mine" : "Starter"}</Badge>
+                </div>
+                <p className="text-xs text-muted-foreground">{catName(i.category_id)} · {i.sku ?? "no SKU"}</p>
+                <p className="text-xs text-muted-foreground">{i.width_mm} × {i.height_mm} × {i.depth_mm} mm</p>
+                {manage && (
+                  <Button variant="ghost" size="sm" className="mt-auto self-start px-0" onClick={() => duplicate(i.id)}><Copy /> {i.organization_id ? "Duplicate" : "Add to my library"}</Button>
+                )}
+              </div>
+            </Card>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
