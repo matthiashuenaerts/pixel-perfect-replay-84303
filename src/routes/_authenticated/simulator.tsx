@@ -1,3 +1,4 @@
+import { pageMeta } from "@/lib/seo";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
@@ -13,7 +14,7 @@ import { buildPriceBook, componentsQuery, hardwareQuery, itemsQuery, laborQuery,
 import { useActiveOrg } from "@/lib/org";
 
 export const Route = createFileRoute("/_authenticated/simulator")({
-  head: () => ({ meta: [{ title: "Cost simulation · KitchenFlow" }] }),
+  head: () => ({ meta: [...pageMeta("Cost simulation", "Compare the effect of material and labour price changes in KitchenFlow.")] }),
   component: Simulator,
 });
 

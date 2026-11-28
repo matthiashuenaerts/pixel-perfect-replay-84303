@@ -1,3 +1,4 @@
+import { pageMeta } from "@/lib/seo";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { Logo } from "@/components/site/Logo";
@@ -7,7 +8,7 @@ import { useSessionUser } from "@/lib/auth";
 import { setActiveOrgId } from "@/lib/org";
 
 export const Route = createFileRoute("/invite/$token")({
-  head: () => ({ meta: [{ title: "Team invitation · KitchenFlow" }, { name: "robots", content: "noindex" }] }),
+  head: () => ({ meta: [...pageMeta("Team invitation", "Accept an invitation to join a KitchenFlow organization."), { name: "robots", content: "noindex" }] }),
   component: Invite,
 });
 

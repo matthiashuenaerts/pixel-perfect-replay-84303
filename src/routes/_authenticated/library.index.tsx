@@ -1,3 +1,4 @@
+import { pageMeta } from "@/lib/seo";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useRef, useState } from "react";
@@ -21,7 +22,7 @@ export const Route = createFileRoute("/_authenticated/library/")({
     ...(typeof s["cat"] === "string" && s["cat"] ? { cat: s["cat"] } : {}),
     ...(s["scope"] === "starter" || s["scope"] === "mine" ? { scope: s["scope"] } : {}),
   }),
-  head: () => ({ meta: [{ title: "Library · KitchenFlow" }] }),
+  head: () => ({ meta: [...pageMeta("Library", "Browse cabinets and accessories in your KitchenFlow starter and organization libraries.")] }),
   component: Library,
 });
 

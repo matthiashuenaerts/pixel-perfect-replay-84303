@@ -1,3 +1,4 @@
+import { pageMeta } from "@/lib/seo";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
@@ -24,7 +25,7 @@ import {
 import { useActiveOrg } from "@/lib/org";
 
 export const Route = createFileRoute("/_authenticated/library/$itemId")({
-  head: () => ({ meta: [{ title: "Library item · KitchenFlow" }] }),
+  head: () => ({ meta: [...pageMeta("Library item", "Configure cabinet dimensions, material slots and cost components in KitchenFlow.")] }),
   component: ItemPage,
 });
 

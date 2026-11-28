@@ -1,3 +1,4 @@
+import { pageMeta } from "@/lib/seo";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { PageHeader } from "@/components/app/AppShell";
@@ -6,7 +7,7 @@ import { laborQuery } from "@/lib/library";
 import { useActiveOrg } from "@/lib/org";
 
 export const Route = createFileRoute("/_authenticated/labor")({
-  head: () => ({ meta: [{ title: "Labour · KitchenFlow" }] }),
+  head: () => ({ meta: [...pageMeta("Labour", "Manage labour operations and hourly rates for KitchenFlow cost formulas.")] }),
   component: Page,
 });
 

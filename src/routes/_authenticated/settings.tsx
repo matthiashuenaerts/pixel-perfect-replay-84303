@@ -1,3 +1,4 @@
+import { pageMeta } from "@/lib/seo";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type FormEvent } from "react";
@@ -13,7 +14,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { myOrgsQuery, useActiveOrg } from "@/lib/org";
 
 export const Route = createFileRoute("/_authenticated/settings")({
-  head: () => ({ meta: [{ title: "Organization settings · KitchenFlow" }] }),
+  head: () => ({ meta: [...pageMeta("Organization settings", "Manage regional settings, document language, VAT rates and rounding in KitchenFlow.")] }),
   component: Settings,
 });
 

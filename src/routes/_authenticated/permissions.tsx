@@ -1,3 +1,4 @@
+import { pageMeta } from "@/lib/seo";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -10,7 +11,7 @@ import { matrixQuery, useActiveOrg } from "@/lib/org";
 import { canEditMatrixRow, PERMISSIONS, ROLES } from "@/lib/permissions";
 
 export const Route = createFileRoute("/_authenticated/permissions")({
-  head: () => ({ meta: [{ title: "Permissions · KitchenFlow" }] }),
+  head: () => ({ meta: [...pageMeta("Permissions", "Configure organization role permissions for KitchenFlow projects, libraries and pricing.")] }),
   component: Permissions,
 });
 

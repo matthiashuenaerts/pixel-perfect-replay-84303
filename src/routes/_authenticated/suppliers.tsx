@@ -1,3 +1,4 @@
+import { pageMeta } from "@/lib/seo";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { PageHeader } from "@/components/app/AppShell";
@@ -6,7 +7,7 @@ import { suppliersQuery } from "@/lib/library";
 import { useActiveOrg } from "@/lib/org";
 
 export const Route = createFileRoute("/_authenticated/suppliers")({
-  head: () => ({ meta: [{ title: "Suppliers · KitchenFlow" }] }),
+  head: () => ({ meta: [...pageMeta("Suppliers", "Manage supplier contacts for KitchenFlow materials and hardware.")] }),
   component: Page,
 });
 

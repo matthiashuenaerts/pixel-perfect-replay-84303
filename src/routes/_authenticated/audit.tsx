@@ -1,3 +1,4 @@
+import { pageMeta } from "@/lib/seo";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { PageHeader } from "@/components/app/AppShell";
@@ -7,7 +8,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useActiveOrg } from "@/lib/org";
 
 export const Route = createFileRoute("/_authenticated/audit")({
-  head: () => ({ meta: [{ title: "Audit log · KitchenFlow" }] }),
+  head: () => ({ meta: [...pageMeta("Audit log", "Review organization actions and saved project activity in KitchenFlow.")] }),
   component: Audit,
 });
 

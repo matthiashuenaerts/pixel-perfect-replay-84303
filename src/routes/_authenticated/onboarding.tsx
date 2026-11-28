@@ -1,3 +1,4 @@
+import { pageMeta } from "@/lib/seo";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
@@ -10,7 +11,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { myOrgsQuery, setActiveOrgId } from "@/lib/org";
 
 export const Route = createFileRoute("/_authenticated/onboarding")({
-  head: () => ({ meta: [{ title: "Create your organization · KitchenFlow" }] }),
+  head: () => ({ meta: [...pageMeta("Create your organization", "Create your company workspace in KitchenFlow.")] }),
   component: Onboarding,
 });
 

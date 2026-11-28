@@ -1,3 +1,4 @@
+import { pageMeta } from "@/lib/seo";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -17,7 +18,7 @@ import { materialsQuery, suppliersQuery, uploadLibraryFile, useSignedUrl, type M
 import { useActiveOrg } from "@/lib/org";
 
 export const Route = createFileRoute("/_authenticated/materials")({
-  head: () => ({ meta: [{ title: "Materials · KitchenFlow" }] }),
+  head: () => ({ meta: [...pageMeta("Materials", "Manage boards, fronts, worktops, textures and material prices in KitchenFlow.")] }),
   component: Materials,
 });
 

@@ -1,3 +1,4 @@
+import { pageMeta } from "@/lib/seo";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState, type FormEvent } from "react";
 import { toast } from "sonner";
@@ -8,7 +9,7 @@ import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
 
 export const Route = createFileRoute("/reset-password")({
-  head: () => ({ meta: [{ title: "Set a new password · KitchenFlow" }, { name: "robots", content: "noindex" }] }),
+  head: () => ({ meta: [...pageMeta("Set a new password", "Reset your KitchenFlow account password securely."), { name: "robots", content: "noindex" }] }),
   component: ResetPassword,
 });
 

@@ -1,3 +1,4 @@
+import { pageMeta } from "@/lib/seo";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { CheckCircle2, Circle } from "lucide-react";
@@ -7,7 +8,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useActiveOrg } from "@/lib/org";
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
-  head: () => ({ meta: [{ title: "Dashboard · KitchenFlow" }] }),
+  head: () => ({ meta: [...pageMeta("Dashboard", "Your KitchenFlow workspace overview and recent organization activity.")] }),
   component: Dashboard,
 });
 

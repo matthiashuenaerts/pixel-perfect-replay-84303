@@ -1,3 +1,4 @@
+import { pageMeta } from "@/lib/seo";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
@@ -15,7 +16,7 @@ import { useActiveOrg } from "@/lib/org";
 import { assignableRoles, ROLES, type Role } from "@/lib/permissions";
 
 export const Route = createFileRoute("/_authenticated/team")({
-  head: () => ({ meta: [{ title: "Team · KitchenFlow" }] }),
+  head: () => ({ meta: [...pageMeta("Team", "Manage your KitchenFlow team, organization roles and invitations.")] }),
   component: Team,
 });
 

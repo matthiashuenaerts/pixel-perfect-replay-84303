@@ -1,3 +1,4 @@
+import { pageMeta } from "@/lib/seo";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
@@ -14,7 +15,7 @@ import { categoriesQuery, marginsQuery } from "@/lib/library";
 import { useActiveOrg } from "@/lib/org";
 
 export const Route = createFileRoute("/_authenticated/margins")({
-  head: () => ({ meta: [{ title: "Margins · KitchenFlow" }] }),
+  head: () => ({ meta: [...pageMeta("Margins", "Configure organization and category markups for KitchenFlow pricing.")] }),
   component: Margins,
 });
 

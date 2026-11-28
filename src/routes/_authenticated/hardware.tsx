@@ -1,3 +1,4 @@
+import { pageMeta } from "@/lib/seo";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { PageHeader } from "@/components/app/AppShell";
@@ -6,7 +7,7 @@ import { hardwareQuery, suppliersQuery } from "@/lib/library";
 import { useActiveOrg } from "@/lib/org";
 
 export const Route = createFileRoute("/_authenticated/hardware")({
-  head: () => ({ meta: [{ title: "Hardware · KitchenFlow" }] }),
+  head: () => ({ meta: [...pageMeta("Hardware", "Manage hardware, fittings and accessory prices for KitchenFlow cabinet calculations.")] }),
   component: Page,
 });
 
