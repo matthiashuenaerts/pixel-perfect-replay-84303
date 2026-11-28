@@ -1,0 +1,32 @@
+import { z } from 'zod';
+import type { Item } from '@/lib/library';
+const point = z.object({ x: z.number().finite(), y: z.number().finite() });
+export const wallSchema = z.object({ id: z.string().uuid(), a: point, b: point, thickness: z.number().positive().max(2000), height: z.number().positive().max(20000), notes: z.string().default('') });
+export const featureSchema = z.object({ id: z.string().uuid(), kind: z.enum(['door','window','opening','column','obstacle','water','drain','gas','electrical','ventilation']), x: z.number().finite(), y: z.number().finite(), width: z.number().positive(), depth: z.number().positive(), height: z.number().nonnegative(), sill: z.number().nonnegative(), rotation: z.number().finite(), notes: z.string(), photo: z.string().nullable().default(null) });
+const roomSchema = z.object({ id: z.string().uuid(), name: z.string().min(1), height: z.number().positive(), notes: z.string(), walls: z.array(wallSchema).max(2000), features: z.array(featureSchema).max(1000), references: z.array(z.object({ points: z.array(point), text: z.string().optional() })).default([]) });
+const snapshotSchema = z.object({ id: z.string().uuid(), name: z.string(), sku: z.string().nullable(), category_id: z.string().nullable(), version: z.number(), mount: z.string(), door_count: z.number(), drawer_count: z.number(), shelf_count: z.number(), width_min: z.number(), width_max: z.number(), width_step: z.number(), height_min: z.number(), height_max: z.number(), height_step: z.number(), depth_min: z.number(), depth_max: z.number(), depth_step: z.number() });
+export const placedSchema = z.object({ id: z.string().uuid(), roomId: z.string().uuid(), x: z.number().finite(), y: z.number().finite(), z: z.number().nonnegative(), w: z.number().int().positive(), h: z.number().int().positive(), d: z.number().int().positive(), rotation: z.number().finite(), quantity: z.number().int().min(1).max(1000), slots: z.record(z.string(),z.string()), notes: z.string(), run: z.string(), snapshot: snapshotSchema });
+export const sceneSchema = z.object({ schemaVersion: z.literal(1), rooms: z.array(roomSchema).min(1).max(50), items: z.array(placedSchema).max(2000) });
+export type Point = z.infer<typeof point>;
+export type Wall = z.infer<typeof wallSchema>;
+export type Feature = z.infer<typeof featureSchema>;
+export type Room = z.infer<typeof roomSchema>;
+export type Placed = z.infer<typeof placedSchema>;
+export type Scene = z.infer<typeof sceneSchema>;
+export type Snapshot = Placed['snapshot'];
+export const STATUSES = ['lead','measure','design','quote','won','production','installed','completed'] as const;
+export const FEATURE_KINDS = featureSchema.shape.kind.options;
+export function rectangleRoom(name = 'Kitchen', width = 4500, depth = 3500, height = 2600): Room {
+  const corners = [{x:0,y:0},{x:width,y:0},{x:width,y:depth},{x:0,y:depth}];
+  return {id:crypto.randomUUID(),name,height,notes:'',features:[],references:[],walls:corners.map((a,i) => ({id:crypto.randomUUID(),a,b:corners[(i+1)%4] ?? a,thickness:100,height,notes:''}))};
+}
+export function newScene(room: Room): Scene { return {schemaVersion:1,rooms:[room],items:[]}; }
+export function snapshotItem(item: Item): Snapshot {
+  const {id,name,sku,category_id,version,mount,door_count,drawer_count,shelf_count,width_min,width_max,width_step,height_min,height_max,height_step,depth_min,depth_max,depth_step} = item;
+  return {id,name,sku,category_id,version,mount,door_count,drawer_count,shelf_count,width_min,width_max,width_step,height_min,height_max,height_step,depth_min,depth_max,depth_step};
+}
+export function placeItem(item: Item, roomId: string, x=0, y=0): Placed {
+  const slots:Record<string,string>={};
+  if(item.material_slots && typeof item.material_slots==='object' && !Array.isArray(item.material_slots)) for(const [k,v] of Object.entries(item.material_slots)) if(typeof v==='string') slots[k]=v;
+  return {id:crypto.randomUUID(),roomId,x,y,z:item.mount==='wall'?1450:0,w:item.width_mm,h:item.height_mm,d:item.depth_mm,rotation:0,quantity:1,slots,run:'',notes:'',snapshot:snapshotItem(item)};
+}

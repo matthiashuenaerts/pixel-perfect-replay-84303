@@ -6,6 +6,7 @@ export const PERMISSIONS = [
   { key: "costs.view", label: "See cost prices and margins" },
   { key: "audit.view", label: "View the audit log" },
   { key: "library.manage", label: "Edit library, materials and prices" },
+  { key: "projects.manage", label: "Create and edit projects and room plans" },
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number]["key"];
 export type MatrixRow = { role: Role; permission: string; allowed: boolean };

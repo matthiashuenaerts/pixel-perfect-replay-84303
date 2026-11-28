@@ -12,6 +12,17 @@ const matrix: MatrixRow[] = (["admin", "designer", "sales", "production", "viewe
 
 describe("permissions", () => {
   it("owner can do everything", () => expect(can("owner", "audit.view", [])).toBe(true));
+  it("project editing follows the organization permission matrix", () => {
+    const projectMatrix: MatrixRow[] = [
+      { role: "designer", permission: "projects.manage", allowed: true },
+      { role: "sales", permission: "projects.manage", allowed: true },
+      { role: "viewer", permission: "projects.manage", allowed: false },
+    ];
+    expect(can("owner", "projects.manage", [])).toBe(true);
+    expect(can("designer", "projects.manage", projectMatrix)).toBe(true);
+    expect(can("sales", "projects.manage", projectMatrix)).toBe(true);
+    expect(can("viewer", "projects.manage", projectMatrix)).toBe(false);
+  });
   it("admin can manage members", () => expect(can("admin", "members.manage", matrix)).toBe(true));
   it("sales cannot see cost prices by default", () => expect(can("sales", "costs.view", matrix)).toBe(false));
   it("viewer cannot see cost prices by default", () => expect(can("viewer", "costs.view", matrix)).toBe(false));

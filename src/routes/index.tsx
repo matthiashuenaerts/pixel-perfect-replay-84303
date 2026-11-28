@@ -12,6 +12,7 @@ export const Route = createFileRoute("/")({
     meta: pageMeta(
       "Kitchen & interior sales software",
       "KitchenFlow connects measuring, design, visualisation, pricing, sales, production and invoicing for kitchen and interior companies.",
+      hero.url,
     ),
   }),
   component: Home,

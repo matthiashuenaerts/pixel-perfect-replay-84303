@@ -35,3 +35,5 @@ use the editor.
 - Permissions are checked with `has_permission(org, perm)`; owners always pass. Why: editable per-organization permission matrix.
 - Money uses decimal.js in the frontend and numeric(14,4) in Postgres. Why: no float rounding errors.
 - Signed-in pages live under `src/routes/_authenticated/` (client-only gate); marketing pages are top-level SSR routes. Why: session lives in browser storage.
+- Project scenes are validated with Zod and saved through the version-checked `save_project_scene` RPC, which atomically records revisions and rebuilds placed items. Why: prevents conflicting edits and keeps cabinet placement synchronized.
+- Load the Konva plan surface lazily inside the authenticated editor; keep geometry and DXF processing browser-independent in the planner module. Why: avoids server canvas imports while allowing deterministic geometry tests.

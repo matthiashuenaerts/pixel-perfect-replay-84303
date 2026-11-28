@@ -1,7 +1,7 @@
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
-import { Library, Layers, Wrench, Hammer, Truck, Percent, LineChart, LayoutDashboard, Building2, Users, ShieldCheck, ScrollText, UserRound, LogOut, Moon, Sun, Check, ChevronsUpDown, Plus } from "lucide-react";
+import { Library, Layers, Wrench, Hammer, Truck, Percent, LineChart, LayoutDashboard, Building2, Users, ShieldCheck, ScrollText, UserRound, LogOut, Moon, Sun, Check, ChevronsUpDown, Plus, FolderOpen } from "lucide-react";
 import {
   Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarHeader,
   SidebarInset, SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarProvider, SidebarTrigger,
@@ -14,7 +14,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { setActiveOrgId, useActiveOrg } from "@/lib/org";
 import type { Permission } from "@/lib/permissions";
 
-type NavTo = "/dashboard" | "/settings" | "/team" | "/permissions" | "/audit" | "/library" | "/materials" | "/hardware" | "/labor" | "/suppliers" | "/margins" | "/simulator";
+type NavTo = "/projects" | "/dashboard" | "/settings" | "/team" | "/permissions" | "/audit" | "/library" | "/materials" | "/hardware" | "/labor" | "/suppliers" | "/margins" | "/simulator";
 type NavItem = { to: NavTo; label: string; icon: typeof Users; perm?: Permission };
 const LIB_NAV: NavItem[] = [
   { to: "/library", label: "Cabinets & accessories", icon: Library },
@@ -27,6 +27,7 @@ const LIB_NAV: NavItem[] = [
 ];
 const NAV: NavItem[] = [
   { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
+  { to: "/projects", label: "Projects", icon: FolderOpen },
   { to: "/settings", label: "Organization", icon: Building2 },
   { to: "/team", label: "Team", icon: Users },
   { to: "/permissions", label: "Permissions", icon: ShieldCheck },
@@ -134,7 +135,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <SidebarTrigger />
           {org && <span className="truncate text-sm text-muted-foreground">{org.name} · <span className="capitalize">{org.role}</span></span>}
         </header>
-        <div className="mx-auto w-full max-w-6xl p-6">{isLoading ? <Skeleton className="h-40 w-full" /> : children}</div>
+        <div className={pathname.startsWith("/projects/") ? "w-full min-w-0 p-3 sm:p-4" : "mx-auto w-full max-w-6xl p-4 sm:p-6"}>{isLoading ? <Skeleton className="h-40 w-full" /> : children}</div>
       </SidebarInset>
     </SidebarProvider>
   );
@@ -142,9 +143,9 @@ export function AppShell({ children }: { children: ReactNode }) {
 
 export function PageHeader({ title, description, children }: { title: string; description?: string; children?: ReactNode }) {
   return (
-    <div className="mb-8 grid grid-cols-[minmax(0,1fr)_auto] items-end gap-4">
+    <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
       <div className="min-w-0">
-        <h1 className="truncate text-3xl font-medium">{title}</h1>
+        <h1 className="break-words text-3xl font-medium">{title}</h1>
         {description && <p className="mt-1 text-sm text-muted-foreground">{description}</p>}
       </div>
       {children}
