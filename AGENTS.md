@@ -37,3 +37,4 @@ use the editor.
 - Signed-in pages live under `src/routes/_authenticated/` (client-only gate); marketing pages are top-level SSR routes. Why: session lives in browser storage.
 - Project scenes are validated with Zod and saved through the version-checked `save_project_scene` RPC, which atomically records revisions and rebuilds placed items. Why: prevents conflicting edits and keeps cabinet placement synchronized.
 - Load the Konva plan surface lazily inside the authenticated editor; keep geometry and DXF processing browser-independent in the planner module. Why: avoids server canvas imports while allowing deterministic geometry tests.
+- Keep react-konva on the React-compatible minor release (19.2.x for React 19.2). Why: newer renderer minors can reject React at runtime even when compilation succeeds.
