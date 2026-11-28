@@ -55,6 +55,53 @@ export type Database = {
           },
         ]
       }
+      clients: {
+        Row: {
+          address: string | null
+          created_at: string
+          deleted_at: string | null
+          email: string | null
+          id: string
+          name: string
+          notes: string | null
+          organization_id: string
+          phone: string | null
+          updated_at: string
+        }
+        Insert: {
+          address?: string | null
+          created_at?: string
+          deleted_at?: string | null
+          email?: string | null
+          id?: string
+          name: string
+          notes?: string | null
+          organization_id: string
+          phone?: string | null
+          updated_at?: string
+        }
+        Update: {
+          address?: string | null
+          created_at?: string
+          deleted_at?: string | null
+          email?: string | null
+          id?: string
+          name?: string
+          notes?: string | null
+          organization_id?: string
+          phone?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "clients_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       contact_submissions: {
         Row: {
           company: string | null
@@ -845,6 +892,94 @@ export type Database = {
           },
         ]
       }
+      placed_items: {
+        Row: {
+          created_at: string
+          depth_mm: number
+          height_mm: number
+          id: string
+          library_item_id: string | null
+          material_slots: Json
+          notes: string
+          organization_id: string
+          project_id: string
+          quantity: number
+          room_id: string
+          rotation: number
+          run_name: string
+          snapshot: Json
+          updated_at: string
+          width_mm: number
+          x_mm: number
+          y_mm: number
+          z_mm: number
+        }
+        Insert: {
+          created_at?: string
+          depth_mm: number
+          height_mm: number
+          id: string
+          library_item_id?: string | null
+          material_slots?: Json
+          notes?: string
+          organization_id: string
+          project_id: string
+          quantity?: number
+          room_id: string
+          rotation?: number
+          run_name?: string
+          snapshot: Json
+          updated_at?: string
+          width_mm: number
+          x_mm: number
+          y_mm: number
+          z_mm?: number
+        }
+        Update: {
+          created_at?: string
+          depth_mm?: number
+          height_mm?: number
+          id?: string
+          library_item_id?: string | null
+          material_slots?: Json
+          notes?: string
+          organization_id?: string
+          project_id?: string
+          quantity?: number
+          room_id?: string
+          rotation?: number
+          run_name?: string
+          snapshot?: Json
+          updated_at?: string
+          width_mm?: number
+          x_mm?: number
+          y_mm?: number
+          z_mm?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "placed_items_library_item_id_fkey"
+            columns: ["library_item_id"]
+            isOneToOne: false
+            referencedRelation: "library_items"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "placed_items_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "placed_items_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       profiles: {
         Row: {
           avatar_path: string | null
@@ -871,6 +1006,126 @@ export type Database = {
           updated_at?: string
         }
         Relationships: []
+      }
+      project_versions: {
+        Row: {
+          created_at: string
+          created_by: string
+          id: string
+          organization_id: string
+          project_id: string
+          scene: Json
+          updated_at: string
+          version: number
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string
+          id?: string
+          organization_id: string
+          project_id: string
+          scene: Json
+          updated_at?: string
+          version: number
+        }
+        Update: {
+          created_at?: string
+          created_by?: string
+          id?: string
+          organization_id?: string
+          project_id?: string
+          scene?: Json
+          updated_at?: string
+          version?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "project_versions_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "project_versions_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      projects: {
+        Row: {
+          address: string
+          client_id: string | null
+          created_at: string
+          created_by: string
+          deleted_at: string | null
+          id: string
+          name: string
+          notes: string
+          organization_id: string
+          scene: Json
+          status: string
+          updated_at: string
+          vat_declaration: string
+          vat_rate: number
+          vat_scenario: string
+          version: number
+        }
+        Insert: {
+          address?: string
+          client_id?: string | null
+          created_at?: string
+          created_by?: string
+          deleted_at?: string | null
+          id?: string
+          name: string
+          notes?: string
+          organization_id: string
+          scene?: Json
+          status?: string
+          updated_at?: string
+          vat_declaration?: string
+          vat_rate?: number
+          vat_scenario?: string
+          version?: number
+        }
+        Update: {
+          address?: string
+          client_id?: string | null
+          created_at?: string
+          created_by?: string
+          deleted_at?: string | null
+          id?: string
+          name?: string
+          notes?: string
+          organization_id?: string
+          scene?: Json
+          status?: string
+          updated_at?: string
+          vat_declaration?: string
+          vat_rate?: number
+          vat_scenario?: string
+          version?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "projects_client_id_fkey"
+            columns: ["client_id"]
+            isOneToOne: false
+            referencedRelation: "clients"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "projects_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       suppliers: {
         Row: {
@@ -986,6 +1241,10 @@ export type Database = {
         Returns: undefined
       }
       revoke_invitation: { Args: { _id: string }; Returns: undefined }
+      save_project_scene: {
+        Args: { _expected_version: number; _project: string; _scene: Json }
+        Returns: number
+      }
       set_member_role: {
         Args: {
           _org: string
