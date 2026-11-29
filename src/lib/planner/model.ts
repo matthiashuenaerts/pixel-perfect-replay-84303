@@ -80,11 +80,39 @@ export const placedSchema = z.object({
   notes: z.string(),
   run: z.string(),
   snapshot: snapshotSchema,
+  modelId: z.string().uuid().nullable().optional(),
+});
+export const finishModelSchema = z.object({
+  id: z.string().uuid(), name: z.string().min(1),
+  slots: z.record(z.string(), z.string()),
+  style: z.enum(["flat", "shaker"]).default("flat"),
+});
+export const decorSchema = z.object({
+  id: z.string().uuid(), roomId: z.string().uuid(),
+  kind: z.enum(["plant", "vase", "glass", "bowl", "pendant"]),
+  x: z.number().finite(), y: z.number().finite(), z: z.number().nonnegative(),
+  rotation: z.number().finite().default(0), scale: z.number().min(0.05).max(5).default(1),
+});
+export const appearanceSchema = z.object({
+  wallColor: z.string().default("#f2f1ed"), floorColor: z.string().default("#aaa79f"),
+  floor: z.enum(["wood", "tile"]).default("wood"),
+  lighting: z.enum(["day", "evening", "studio"]).default("day"),
+  intensity: z.number().min(0).max(5).default(1),
+  kelvin: z.number().min(2200).max(6500).default(3500),
+  sunAngle: z.number().min(0).max(360).default(45),
+  underCabinet: z.boolean().default(true),
+  cutaway: z.boolean().default(true),
 });
 export const sceneSchema = z.object({
   schemaVersion: z.literal(1),
   rooms: z.array(roomSchema).min(1).max(50),
   items: z.array(placedSchema).max(2000),
+  models: z.array(finishModelSchema).max(100).default([]),
+  defaultModelId: z.string().uuid().nullable().default(null),
+  decor: z.array(decorSchema).max(200).default([]),
+  appearance: appearanceSchema.default(() => appearanceSchema.parse({})),
+  cameras: z.array(z.object({ id: z.string().uuid(), name: z.string(), roomId: z.string().uuid(), position: z.tuple([z.number(), z.number(), z.number()]), target: z.tuple([z.number(), z.number(), z.number()]), fov: z.number().min(15).max(100) })).max(50).default([]),
+  renders: z.array(z.object({ id: z.string().uuid(), name: z.string(), roomId: z.string().uuid(), path: z.string(), createdAt: z.string() })).max(100).default([]),
 });
 export type Point = z.infer<typeof point>;
 export type Wall = z.infer<typeof wallSchema>;
@@ -99,6 +127,8 @@ export type PlanLayers = {
 export type Room = z.infer<typeof roomSchema>;
 export type Placed = z.infer<typeof placedSchema>;
 export type Scene = z.infer<typeof sceneSchema>;
+export type FinishModel = z.infer<typeof finishModelSchema>;
+export type Decor = z.infer<typeof decorSchema>;
 export type Snapshot = Placed["snapshot"];
 export const STATUSES = [
   "lead",
@@ -136,7 +166,7 @@ export function rectangleRoom(name = "Kitchen", width = 4500, depth = 3500, heig
   };
 }
 export function newScene(room: Room): Scene {
-  return { schemaVersion: 1, rooms: [room], items: [] };
+  return sceneSchema.parse({ schemaVersion: 1, rooms: [room], items: [] });
 }
 export function snapshotItem(item: Item): Snapshot {
   const {

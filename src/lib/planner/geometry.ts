@@ -1,9 +1,11 @@
 import type { Point, Wall, Placed, Room } from "./model";
 export const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 export const snapGrid = (v: number, grid = 50) => Math.round(v / grid) * grid;
-export function snapPoint(p: Point, walls: Wall[], origin?: Point): Point {
-  const endpoint = walls.flatMap((w) => [w.a, w.b]).find((v) => distance(p, v) < 100);
+export function snapPoint(p: Point, walls: Wall[], origin?: Point, tolerance = 100): Point {
+  const endpoint = walls.flatMap((w) => [w.a, w.b]).sort((a, b) => distance(p, a) - distance(p, b)).find((v) => distance(p, v) < tolerance);
   if (endpoint) return { ...endpoint };
+  const midpoint = walls.map((w) => ({ x: (w.a.x + w.b.x) / 2, y: (w.a.y + w.b.y) / 2 })).find((v) => distance(p, v) < tolerance * 0.65);
+  if (midpoint) return midpoint;
   let next = { x: snapGrid(p.x), y: snapGrid(p.y) };
   if (origin) {
     const length = distance(origin, next);
@@ -52,9 +54,9 @@ export function projectOnWall(p: Point, w: Wall) {
   const t = l2 ? Math.max(0, Math.min(1, ((p.x - w.a.x) * dx + (p.y - w.a.y) * dy) / l2)) : 0;
   return { x: w.a.x + dx * t, y: w.a.y + dy * t };
 }
-export function snapPlacement(item: Placed, room: Room, others: Placed[]): Placed {
+export function snapPlacement(item: Placed, room: Room, others: Placed[], tolerance = 120): Placed {
   let next = { ...item, x: snapGrid(item.x), y: snapGrid(item.y) };
-  let best = 120;
+  let best = tolerance;
   for (const w of room.walls) {
     const p = projectOnWall(item, w);
     const d = distance(item, p);
@@ -62,8 +64,8 @@ export function snapPlacement(item: Placed, room: Room, others: Placed[]): Place
       best = d;
       next = {
         ...next,
-        x: Math.round(p.x),
-        y: Math.round(p.y),
+        x: Math.round(p.x - (w.b.y - w.a.y) / Math.max(1, distance(w.a, w.b)) * w.thickness / 2),
+        y: Math.round(p.y + (w.b.x - w.a.x) / Math.max(1, distance(w.a, w.b)) * w.thickness / 2),
         rotation: (Math.atan2(w.b.y - w.a.y, w.b.x - w.a.x) * 180) / Math.PI,
       };
     }
@@ -76,11 +78,21 @@ export function snapPlacement(item: Placed, room: Room, others: Placed[]): Place
       other.z !== next.z
     )
       continue;
-    const corner = footprint(other)[1];
-    if (corner && distance(next, corner) < 120)
+    const angle = next.rotation * Math.PI / 180;
+    const c = Math.cos(angle), s = Math.sin(angle);
+    const candidates = [
+      { x: other.x + other.w * c, y: other.y + other.w * s },
+      { x: other.x - next.w * c, y: other.y - next.w * s },
+    ];
+    const corner = candidates.sort((a, b) => distance(item, a) - distance(item, b))[0];
+    if (corner && distance(item, corner) < tolerance)
       next = { ...next, x: Math.round(corner.x), y: Math.round(corner.y) };
   }
   return next;
+}
+/** Move a wall junction and every wall sharing it, preserving a closed room. */
+export function moveJunction(walls: Wall[], origin: Point, target: Point): Wall[] {
+  return walls.map((w) => ({ ...w, a: distance(w.a, origin) < 1 ? target : w.a, b: distance(w.b, origin) < 1 ? target : w.b }));
 }
 export function bounds(room: Room, items: Placed[] = []) {
   const points = [

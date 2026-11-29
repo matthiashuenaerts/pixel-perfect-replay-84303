@@ -38,3 +38,5 @@ use the editor.
 - Project scenes are validated with Zod and saved through the version-checked `save_project_scene` RPC, which atomically records revisions and rebuilds placed items. Why: prevents conflicting edits and keeps cabinet placement synchronized.
 - Load the Konva plan surface lazily inside the authenticated editor; keep geometry and DXF processing browser-independent in the planner module. Why: avoids server canvas imports while allowing deterministic geometry tests.
 - Keep react-konva on the React-compatible minor release (19.2.x for React 19.2). Why: newer renderer minors can reject React at runtime even when compilation succeeds.
+- Keep project finish models, room appearance, decor, cameras and gallery references in the versioned scene; resolve linked material slots before saving and calculating. Why: one model edit updates every linked cabinet without breaking revision restore or normalized pricing rows.
+- Load the R3F studio lazily from the authenticated editor, with browser path tracing as a separate on-demand import and private Supabase render uploads. Why: avoids server WebGL imports and keeps GPU work opt-in.

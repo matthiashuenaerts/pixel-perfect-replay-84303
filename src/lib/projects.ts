@@ -2,6 +2,7 @@ import { queryOptions } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import type { Json, Tables } from "@/integrations/supabase/types";
 import { sceneSchema, type Scene } from "./planner/model";
+import { resolveScene } from "./planner/finishes";
 export type Project = Tables<"projects">;
 export const projectsQuery = (orgId: string) =>
   queryOptions({
@@ -60,7 +61,7 @@ export const versionsQuery = (id: string) =>
     },
   });
 export async function saveScene(id: string, version: number, scene: Scene) {
-  const valid = sceneSchema.parse(scene);
+  const valid = sceneSchema.parse(resolveScene(scene));
   const { data, error } = await supabase.rpc("save_project_scene", {
     _project: id,
     _expected_version: version,

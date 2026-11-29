@@ -50,6 +50,8 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { CabinetElevation } from "@/components/app/CabinetElevation";
 import { WallElevation } from "./WallElevation";
+import { FinishModels } from "./FinishModels";
+import { resolveSlots } from "@/lib/planner/finishes";
 import { supabase } from "@/integrations/supabase/client";
 import { versionsQuery, saveScene, uploadProjectFile, type Project } from "@/lib/projects";
 import {
@@ -82,8 +84,9 @@ import {
   type Tool,
   type PlanLayers,
 } from "@/lib/planner/model";
-import { bounds, collides, distance, snapPlacement, snapGrid } from "@/lib/planner/geometry";
+import { bounds, collides, distance, snapPlacement, snapGrid, moveJunction, projectOnWall } from "@/lib/planner/geometry";
 const PlanCanvas = lazy(() => import("./PlanCanvas"));
+const RoomStudio = lazy(() => import("./RoomStudio").then((m) => ({ default: m.RoomStudio })));
 export function ProjectEditor({ project }: { project: Project }) {
   const { org, can } = useActiveOrg();
   const manage = can("projects.manage"),
@@ -97,6 +100,7 @@ export function ProjectEditor({ project }: { project: Project }) {
     [tool, setTool] = useState<Tool>("select"),
     [view, setView] = useState("plan"),
     [grid, setGrid] = useState(true),
+    [snap, setSnap] = useState(true),
     [dims, setDims] = useState(true),
     [search, setSearch] = useState(""),
     [libraryFilter, setLibraryFilter] = useState("all");
@@ -229,6 +233,7 @@ export function ProjectEditor({ project }: { project: Project }) {
     commit({
       ...scene,
       items: scene.items.filter((i) => !selected.includes(i.id)),
+      decor: scene.decor.filter((i) => !selected.includes(i.id)),
       rooms: scene.rooms.map((r) =>
         r.id === room.id
           ? {
@@ -333,7 +338,7 @@ export function ProjectEditor({ project }: { project: Project }) {
           components: (components.data ?? []).filter(
             (c) => c.item_id === i.snapshot.id,
           ) as Component[],
-          slots: i.slots,
+          slots: resolveSlots(i, scene.models),
           prices,
           markupPct: pickMarkup(margins.data ?? [], i.snapshot.id, i.snapshot.category_id),
           rounding: org.rounding_mode === "per_line" ? "per_line" : "per_total",
@@ -351,7 +356,7 @@ export function ProjectEditor({ project }: { project: Project }) {
     if (!source || !room) return;
     const b = bounds(room);
     const placed = snapPlacement(
-      placeItem(source, room.id, p?.x ?? b.x + 200, p?.y ?? b.y + 200),
+      { ...placeItem(source, room.id, p?.x ?? b.x + 200, p?.y ?? b.y + 200), modelId: scene.defaultModelId },
       room,
       scene.items,
     );
@@ -362,7 +367,7 @@ export function ProjectEditor({ project }: { project: Project }) {
   function move(id: string, p: Point) {
     const placed = scene.items.find((i) => i.id === id);
     if (placed) {
-      const next = grid
+      const next = snap
         ? snapPlacement({ ...placed, ...p }, room as Room, scene.items)
         : { ...placed, ...p };
       const dx = next.x - placed.x,
@@ -377,21 +382,23 @@ export function ProjectEditor({ project }: { project: Project }) {
               : i,
         ),
       });
-    } else updateFeature(id, { x: grid ? snapGrid(p.x) : p.x, y: grid ? snapGrid(p.y) : p.y });
+    } else updateFeature(id, { x: snap ? snapGrid(p.x) : p.x, y: snap ? snapGrid(p.y) : p.y });
   }
   function addFeature(kind: Feature["kind"], p: Point) {
     if (!room) return;
     const wide = ["door", "window", "opening"].includes(kind);
+    const nearestWall = wide && snap ? [...room.walls].sort((a, b) => distance(p, projectOnWall(p, a)) - distance(p, projectOnWall(p, b)))[0] : undefined;
+    const anchor = nearestWall ? projectOnWall(p, nearestWall) : p;
     const f: Feature = {
       id: crypto.randomUUID(),
       kind,
-      x: snapGrid(p.x),
-      y: snapGrid(p.y),
+      x: snap ? snapGrid(anchor.x) : anchor.x,
+      y: snap ? snapGrid(anchor.y) : anchor.y,
       width: wide ? 900 : kind === "column" ? 300 : 100,
       depth: wide ? 100 : kind === "column" ? 300 : 100,
       height: kind === "window" ? 1200 : kind === "door" ? 2100 : 0,
       sill: kind === "window" ? 900 : 0,
-      rotation: 0,
+      rotation: nearestWall ? Math.atan2(nearestWall.b.y - nearestWall.a.y, nearestWall.b.x - nearestWall.a.x) * 180 / Math.PI : 0,
       notes: "",
       photo: null,
     };
@@ -423,6 +430,7 @@ export function ProjectEditor({ project }: { project: Project }) {
           ),
           rotation: angle,
           run: name,
+          modelId: scene.defaultModelId,
         });
       }
     };
@@ -493,6 +501,7 @@ export function ProjectEditor({ project }: { project: Project }) {
           z: Math.max(...run.map((i) => i.z + i.h)),
           rotation: first.rotation,
           run: first.run,
+          modelId: first.modelId ?? scene.defaultModelId,
         });
         remaining -= width;
         offset += width;
@@ -677,6 +686,7 @@ export function ProjectEditor({ project }: { project: Project }) {
           <TabsList>
             <TabsTrigger value="plan">Floor plan</TabsTrigger>
             <TabsTrigger value="elevation">Elevation</TabsTrigger>
+            <TabsTrigger value="3d">3D & render</TabsTrigger>
           </TabsList>
         </Tabs>
         <div className="ml-auto flex gap-1">
@@ -712,12 +722,13 @@ export function ProjectEditor({ project }: { project: Project }) {
           />
         </div>
       </div>
-      <div className="grid min-w-0 gap-0 border border-border xl:grid-cols-[210px_minmax(0,1fr)_260px]">
+      <div className={view === "3d" ? "grid min-w-0 gap-0 border border-border xl:grid-cols-[210px_minmax(0,1fr)]" : "grid min-w-0 gap-0 border border-border xl:grid-cols-[210px_minmax(0,1fr)_260px]"}>
         <aside className="border-b border-border bg-background p-3 xl:border-r xl:border-b-0">
           <Tabs defaultValue="library">
             <TabsList className="w-full">
               <TabsTrigger value="library">Library</TabsTrigger>
               <TabsTrigger value="room">Room</TabsTrigger>
+              <TabsTrigger value="models">Models</TabsTrigger>
             </TabsList>
             <TabsContent value="library">
               <div className="relative mb-2">
@@ -868,6 +879,8 @@ export function ProjectEditor({ project }: { project: Project }) {
                         ...scene,
                         rooms: scene.rooms.filter((r) => r.id !== room.id),
                         items: scene.items.filter((i) => i.roomId !== room.id),
+                        decor: scene.decor.filter((i) => i.roomId !== room.id),
+                        cameras: scene.cameras.filter((i) => i.roomId !== room.id),
                       });
                       setRoomId(scene.rooms.find((r) => r.id !== room.id)?.id ?? "");
                     }
@@ -878,10 +891,11 @@ export function ProjectEditor({ project }: { project: Project }) {
                 </Button>
               )}
             </TabsContent>
+            <TabsContent value="models"><FinishModels scene={scene} materials={materials.data ?? []} selected={selected} readonly={!manage} onChange={commit} /></TabsContent>
           </Tabs>
         </aside>
         <main className="min-w-0 bg-card">
-          <div className="flex flex-wrap items-center gap-1 border-b border-border p-2">
+          <div className={view === "3d" ? "hidden" : "flex flex-wrap items-center gap-1 border-b border-border p-2"}>
             <Icon
               label="Select"
               icon={MousePointer2}
@@ -898,8 +912,9 @@ export function ProjectEditor({ project }: { project: Project }) {
             />
             <Label className="ml-2 flex items-center gap-1.5 text-xs">
               <Checkbox checked={grid} onCheckedChange={(v) => setGrid(v === true)} />
-              Snap / grid
+              Grid
             </Label>
+            <Label className="ml-2 flex items-center gap-1.5 text-xs"><Checkbox checked={snap} onCheckedChange={(v) => setSnap(v === true)} />Smart snap</Label>
             <Label className="ml-2 flex items-center gap-1.5 text-xs">
               <Checkbox checked={dims} onCheckedChange={(v) => setDims(v === true)} />
               Dimensions
@@ -938,6 +953,8 @@ export function ProjectEditor({ project }: { project: Project }) {
                 selected={selected}
                 tool={tool}
                 grid={grid}
+                snap={snap}
+                onJunction={(origin, target) => updateRoom({ walls: moveJunction(room.walls, origin, target) })}
                 dimensions={dims}
                 layers={layers}
                 collisions={collisions}
@@ -963,6 +980,8 @@ export function ProjectEditor({ project }: { project: Project }) {
                 onDrop={addLibrary}
               />
             </Suspense>
+          ) : view === "3d" ? (
+            <Suspense fallback={<Skeleton className="h-[620px] w-full" />}><RoomStudio scene={scene} room={room} materials={materials.data ?? []} selected={selected} readonly={!manage} orgId={project.organization_id} projectId={project.id} onChange={commit} onSelect={(id) => select(id)} /></Suspense>
           ) : (
             <WallElevation
               room={room}
@@ -972,7 +991,7 @@ export function ProjectEditor({ project }: { project: Project }) {
             />
           )}
         </main>
-        <aside className="space-y-4 border-t border-border bg-background p-4 xl:max-h-[calc(100dvh-220px)] xl:overflow-y-auto xl:border-t-0 xl:border-l">
+        <aside className={view === "3d" ? "hidden" : "space-y-4 border-t border-border bg-background p-4 xl:max-h-[calc(100dvh-220px)] xl:overflow-y-auto xl:border-t-0 xl:border-l"}>
           <h2 className="text-lg">
             {selected.length > 1
               ? `${selected.length} selected`
@@ -990,6 +1009,7 @@ export function ProjectEditor({ project }: { project: Project }) {
               <p className="text-xs text-muted-foreground">
                 Library revision {item.snapshot.version}
               </p>
+              <Field label="Cabinet model"><Select disabled={!manage} value={item.modelId ?? "individual"} onValueChange={(v) => commit({ ...scene, items: scene.items.map((i) => selected.includes(i.id) ? { ...i, slots: resolveSlots(i, scene.models), modelId: v === "individual" ? null : v } : i) })}><SelectTrigger aria-label="Cabinet model"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="individual">Cabinet defaults</SelectItem>{scene.models.map((m) => <SelectItem key={m.id} value={m.id}>{m.name}</SelectItem>)}</SelectContent></Select></Field>
               <div className="grid grid-cols-2 gap-3">
                 {(["w", "h", "d"] as const).map((k, i) => (
                   <NumberField
@@ -1047,7 +1067,7 @@ export function ProjectEditor({ project }: { project: Project }) {
                   ))}
                 </datalist>
               </Field>
-              {Object.entries(item.slots).map(([slot, material]) => (
+              {!item.modelId && Object.entries(item.slots).map(([slot, material]) => (
                 <Field key={slot} label={slot}>
                   <Select
                     disabled={!manage}

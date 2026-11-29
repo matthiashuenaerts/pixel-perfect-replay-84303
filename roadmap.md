@@ -7,5 +7,6 @@
 - [ ] Signed-in project walkthrough — blocked because this external Supabase does not provide an agent sign-in session.
 - [ ] Phase 5: 3D view, materials, lighting, design rules, variants.
 - [ ] Phase 6: path-traced renders, cameras, gallery, showroom, share link.
+- [ ] Current build: intuitive room snapping and visual guides; project finish models shared by cabinets and prices; live 3D, room finishes, lights/decor, cameras, browser renders and gallery.
 - [ ] Contact/invitation emails — waits on email provider choice.
 - [ ] Real plan prices — waits on user.

@@ -3,7 +3,7 @@ import { Stage, Layer, Line, Rect, Text, Group, Circle, Arc } from "react-konva"
 import type Konva from "konva";
 import { Maximize, Minus, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { bounds, distance, snapPoint } from "@/lib/planner/geometry";
+import { bounds, distance, snapPoint, snapPlacement } from "@/lib/planner/geometry";
 import type { Room, Placed, Point, Feature, Tool, PlanLayers } from "@/lib/planner/model";
 type Props = {
   room: Room;
@@ -20,6 +20,8 @@ type Props = {
   onDrop: (id: string, p: Point) => void;
   collisions: Set<string>;
   readonly: boolean;
+  snap: boolean;
+  onJunction: (origin: Point, target: Point) => void;
 };
 export default function PlanCanvas(props: Props) {
   const {
@@ -37,6 +39,8 @@ export default function PlanCanvas(props: Props) {
     onDrop,
     collisions,
     readonly,
+    snap,
+    onJunction,
   } = props;
   const container = useRef<HTMLDivElement>(null),
     stage = useRef<Konva.Stage>(null);
@@ -45,6 +49,10 @@ export default function PlanCanvas(props: Props) {
   const [start, setStart] = useState<Point | null>(null),
     [cursor, setCursor] = useState<Point | null>(null);
   const pinch = useRef<{ distance: number; center: Point } | null>(null);
+  const [guide, setGuide] = useState<Point | null>(null);
+  const [wallLength, setWallLength] = useState("3000");
+  const [wallAngle, setWallAngle] = useState("0");
+  const tolerance = Math.min(200, 12 / view.scale);
   const [colors, setColors] = useState({
     background: "",
     foreground: "",
@@ -131,11 +139,11 @@ export default function PlanCanvas(props: Props) {
     if (!p) return;
     const empty = e.target === e.target.getStage();
     if (tool === "wall" && !readonly) {
-      const snapped = grid ? snapPoint(p, room.walls, start ?? undefined) : p;
+      const snapped = snap ? snapPoint(p, room.walls, start ?? undefined, tolerance) : p;
       if (!start) setStart(snapped);
       else if (distance(start, snapped) > 10) {
         onWall(start, snapped);
-        setStart(snapped);
+        setStart(room.walls.some((w) => distance(w.a, snapped) < 1 || distance(w.b, snapped) < 1) ? null : snapped);
       }
       return;
     }
@@ -203,9 +211,11 @@ export default function PlanCanvas(props: Props) {
         }}
         onClick={click}
         onTap={click}
+        onDblClick={() => setStart(null)}
+        onDblTap={() => setStart(null)}
         onMouseMove={() => {
           const p = position();
-          if (p) setCursor(grid ? snapPoint(p, room.walls, start ?? undefined) : p);
+          if (p) setCursor(snap ? snapPoint(p, room.walls, start ?? undefined, tolerance) : p);
         }}
         onTouchMove={(e) => {
           const touch = e.evt.touches;
@@ -240,6 +250,7 @@ export default function PlanCanvas(props: Props) {
         }}
       >
         <Layer>
+          {room.walls.length > 2 && <Line points={room.walls.flatMap((w) => [w.a.x, w.a.y])} closed fill={colors.secondary} opacity={0.3} listening={false} />}
           {gridLines}
           {room.references
             .filter(() => layers.references)
@@ -317,6 +328,12 @@ export default function PlanCanvas(props: Props) {
                 </Group>
               );
             })}
+          {layers.walls && tool === "select" && !readonly && room.walls.flatMap((w) => [w.a, w.b]).filter((p, idx, all) => all.findIndex((q) => distance(p, q) < 1) === idx).map((p, idx) => (
+            <Circle key={`junction-${idx}`} x={p.x} y={p.y} radius={5 / view.scale} fill={colors.background} stroke={colors.accent} strokeWidth={1.5 / view.scale} draggable
+              onDragMove={(e) => { const target = snap ? snapPoint({ x: e.target.x(), y: e.target.y() }, [], undefined, tolerance) : { x: e.target.x(), y: e.target.y() }; e.target.position(target); setGuide(target); }}
+              onDragEnd={(e) => { e.cancelBubble = true; setGuide(null); onJunction(p, { x: e.target.x(), y: e.target.y() }); }}
+              onClick={(e) => { e.cancelBubble = true; }} />
+          ))}
           {items
             .filter((i) => layers.cabinets && i.roomId === room.id)
             .map((i) => (
@@ -341,7 +358,16 @@ export default function PlanCanvas(props: Props) {
                 }}
                 onDragEnd={(e) => {
                   e.cancelBubble = true;
+                  setGuide(null);
                   onMove(i.id, { x: e.target.x(), y: e.target.y() });
+                }}
+                onDragMove={(e) => {
+                  e.cancelBubble = true;
+                  if (!snap) return;
+                  const next = snapPlacement({ ...i, x: e.target.x(), y: e.target.y() }, room, items, tolerance);
+                  e.target.position({ x: next.x, y: next.y });
+                  e.target.rotation(next.rotation);
+                  setGuide({ x: next.x, y: next.y });
                 }}
               >
                 <Rect
@@ -402,7 +428,7 @@ export default function PlanCanvas(props: Props) {
                   }}
                   onDragEnd={(e) => {
                     e.cancelBubble = true;
-                    onMove(f.id, { x: e.target.x(), y: e.target.y() });
+                   onMove(f.id, { x: e.target.x(), y: e.target.y() });
                   }}
                 >
                   {["door", "window", "opening", "column", "obstacle"].includes(f.kind) ? (
@@ -444,6 +470,11 @@ export default function PlanCanvas(props: Props) {
                 </Group>
               );
             })}
+          {guide && <>
+            <Line points={[guide.x, gy, guide.x, gy + size.height / view.scale]} stroke={colors.accent} strokeWidth={1 / view.scale} dash={[5 / view.scale, 5 / view.scale]} listening={false} />
+            <Line points={[gx, guide.y, gx + size.width / view.scale, guide.y]} stroke={colors.accent} strokeWidth={1 / view.scale} dash={[5 / view.scale, 5 / view.scale]} listening={false} />
+          </>}
+          {tool === "wall" && cursor && <Circle x={cursor.x} y={cursor.y} radius={6 / view.scale} fill={colors.background} stroke={colors.accent} strokeWidth={2 / view.scale} listening={false} />}
           {start && cursor && (
             <>
               <Line
@@ -465,6 +496,12 @@ export default function PlanCanvas(props: Props) {
           )}
         </Layer>
       </Stage>
+      {tool === "wall" && <div className="absolute left-3 top-3 flex max-w-[calc(100%-24px)] flex-wrap items-center gap-2 rounded-md border border-border bg-background p-2">
+        <label className="flex items-center gap-1 text-xs">mm<input aria-label="New wall length" type="number" min="10" value={wallLength} onChange={(e) => setWallLength(e.target.value)} className="w-20 rounded border border-input bg-background p-1" /></label>
+        <label className="flex items-center gap-1 text-xs">°<input aria-label="New wall angle" type="number" value={wallAngle} onChange={(e) => setWallAngle(e.target.value)} className="w-16 rounded border border-input bg-background p-1" /></label>
+        <Button size="sm" disabled={!start || readonly} onClick={() => { if (!start) return; const length = Number(wallLength), angle = Number(wallAngle) * Math.PI / 180; if (!Number.isFinite(length) || !Number.isFinite(angle) || length < 10) return; const b = { x: Math.round(start.x + length * Math.cos(angle)), y: Math.round(start.y + length * Math.sin(angle)) }; onWall(start, b); setStart(b); }}>Add wall</Button>
+        <Button size="sm" variant="outline" disabled={!start} onClick={() => setStart(null)}>Finish</Button>
+      </div>}
       <div className="absolute bottom-4 right-4 flex items-center gap-1 rounded-md border border-border bg-background p-1">
         <Button
           variant="ghost"

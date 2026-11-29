@@ -75,6 +75,13 @@
 }
 
 :root {
+  --scene-carcass: oklch(0.93 0.008 90);
+  --scene-front: oklch(0.64 0.035 145);
+  --scene-handle: oklch(0.3 0.008 60);
+  --scene-floor: oklch(0.7 0.025 80);
+  --scene-wall: oklch(0.95 0.004 80);
+  --scene-sky: oklch(0.95 0.012 210);
+  --scene-light: oklch(0.96 0.035 80);
   --radius: 0.375rem;
   --background: oklch(0.975 0.006 80);
   --foreground: oklch(0.22 0.012 60);
@@ -159,6 +166,6 @@
   }
   h1, h2, h3 {
     font-family: var(--font-display);
-    letter-spacing: -0.02em;
+    letter-spacing: 0;
   }
 }
