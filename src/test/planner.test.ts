@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { newScene, rectangleRoom, sceneSchema, type Placed } from "@/lib/planner/model";
-import { collides, fixGaps, snapPoint, snapPlacement, wallPairs } from "@/lib/planner/geometry";
+import { collides, fixGaps, snapPoint, snapPlacement, wallPairs, moveJunction } from "@/lib/planner/geometry";
 import { convertDxf, parseDxf } from "@/lib/planner/dxf";
 const room = rectangleRoom("Kitchen", 4500, 3500, 2600);
 const snapshot = {
@@ -40,6 +40,19 @@ const item: Placed = {
   snapshot,
 };
 describe("room planning", () => {
+  it("snaps cabinets to either side of a neighbour", () => {
+    const next = snapPlacement({ ...item, id: crypto.randomUUID(), x: -640, y: 10 }, { ...room, walls: [] }, [item]);
+    expect(next.x).toBe(-600); expect(next.y).toBe(0);
+  });
+  it("keeps cabinets inside the wall face rather than inside wall thickness", () => {
+    const next = snapPlacement({ ...item, x: 700, y: 15 }, room, []);
+    expect(next.y).toBe(50); expect(next.rotation).toBe(0);
+  });
+  it("moves connected wall endpoints together", () => {
+    const walls = moveJunction(room.walls, { x: 4500, y: 0 }, { x: 4700, y: 100 });
+    expect(walls[0]?.b).toEqual({ x: 4700, y: 100 }); expect(walls[1]?.a).toEqual({ x: 4700, y: 100 });
+    expect(walls[0]?.a).toEqual({ x: 0, y: 0 });
+  });
   it("keeps typed room dimensions and ceiling height", () => {
     expect(room.walls[0]?.b).toEqual({ x: 4500, y: 0 });
     expect(room.walls[1]?.b).toEqual({ x: 4500, y: 3500 });

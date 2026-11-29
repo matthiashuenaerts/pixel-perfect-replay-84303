@@ -25,6 +25,7 @@ export function RoomStudio(props: Props) {
   const [urls, setUrls] = useState<Record<string, string>>({}), [renderUrls, setRenderUrls] = useState<Record<string, string>>({});
   const [rendering, setRendering] = useState(false), [progress, setProgress] = useState(0), [samples, setSamples] = useState(128), [width, setWidth] = useState(1920), [fov, setFov] = useState(50), [busy, setBusy] = useState(false), [ready, setReady] = useState(false), [showroom, setShowroom] = useState(false), [cameraName, setCameraName] = useState("");
   const api = useRef<ViewportApi | null>(null), container = useRef<HTMLDivElement>(null);
+  const [renderError, setRenderError] = useState("");
   const [palette, setPalette] = useState<SurfacePalette>({ carcass: "", front: "", handle: "", floor: "", wall: "", sky: "", light: "" });
   useEffect(() => {
     const css = getComputedStyle(document.documentElement);
@@ -56,7 +57,7 @@ export function RoomStudio(props: Props) {
   const appearance = scene.appearance;
   const patchAppearance = (patch: Partial<Scene["appearance"]>) => onChange({ ...scene, appearance: { ...appearance, ...patch } });
   const onApi = useCallback((value: ViewportApi | null) => { api.current = value; }, []);
-  const onError = useCallback((message: string) => { setRendering(false); toast.error(`Render stopped: ${message}`); }, []);
+  const onError = useCallback((message: string) => { setRendering(false); setRenderError(message); toast.error(`Render stopped: ${message}`); }, []);
   const onReady = useCallback(() => setReady(true), []);
   function addDecor(kind: Decor["kind"]) {
     const item = scene.items.find((i) => props.selected.includes(i.id));
@@ -117,7 +118,8 @@ export function RoomStudio(props: Props) {
           <TabsContent value="render" className="space-y-3">
             <Choice label="Image width" value={String(width)} values={["1280", "1920", "3840"]} disabled={rendering} onChange={(v) => setWidth(Number(v))} />
             <Choice label="Samples" value={String(samples)} values={["32", "128", "256", "512"]} disabled={rendering} onChange={(v) => setSamples(Number(v))} />
-            <Button className="w-full" size="sm" disabled={!ready} onClick={() => { setProgress(0); setRendering(!rendering); }}>{rendering ? <Pause /> : <Play />}{rendering ? "Stop rendering" : "Path-traced render"}</Button>
+            <Button className="w-full" size="sm" disabled={!ready} onClick={() => { setRenderError(""); setProgress(0); setRendering(!rendering); }}>{rendering ? <Pause /> : <Play />}{rendering ? "Stop rendering" : "Path-traced render"}</Button>
+            {renderError && <p role="alert" className="text-xs text-destructive">{renderError}</p>}
             <Button variant="outline" className="w-full" size="sm" disabled={!ready || readonly || busy} onClick={() => void capture(true)}>{busy ? <Loader2 className="animate-spin" /> : <Image />}Save to gallery</Button>
             <div className="border-t border-border pt-3"><Input aria-label="Viewpoint name" value={cameraName} onChange={(e) => setCameraName(e.target.value)} placeholder="Viewpoint name" disabled={readonly} /></div>
             {scene.cameras.filter((c) => c.roomId === room.id).map((c) => <div key={c.id} className="flex items-center gap-1"><Button variant="outline" size="sm" className="min-w-0 flex-1 justify-start truncate" disabled={rendering} onClick={() => { api.current?.restore(c); setFov(c.fov); }}><Camera />{c.name}</Button><Button variant="ghost" size="icon" aria-label={`Delete ${c.name}`} disabled={readonly} onClick={() => onChange({ ...scene, cameras: scene.cameras.filter((v) => v.id !== c.id) })}><Trash2 /></Button></div>)}

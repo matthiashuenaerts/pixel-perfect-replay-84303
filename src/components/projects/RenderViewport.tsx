@@ -45,7 +45,7 @@ export function RenderViewport({ target, rendering, samples, width, fov, onApi, 
         data[offset] = light; data[offset + 1] = light * 0.97; data[offset + 2] = light * 0.92; data[offset + 3] = 1;
       }
       environment = new DataTexture(data, 64, 32, RGBAFormat, FloatType); environment.needsUpdate = true;
-      const snapshot = scene.clone(true); snapshot.environment = environment; snapshot.background = new Color("#edf0ef");
+      const snapshot = scene.clone(true); snapshot.environment = environment;
       // Selection helpers are not included in the customer render.
       snapshot.traverse((object) => { if ("material" in object && object.material && typeof object.material === "object" && "wireframe" in object.material && object.material.wireframe) object.visible = false; });
       const pt = new WebGLPathTracer(gl); pt.bounces = 6; pt.renderDelay = 0; pt.fadeDuration = 0; pt.minSamples = 1; pt.tiles.set(2, 2); pt.textureSize.set(1024, 1024);

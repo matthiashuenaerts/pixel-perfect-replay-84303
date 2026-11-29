@@ -1125,11 +1125,7 @@ export function ProjectEditor({ project }: { project: Project }) {
                       disabled={!manage}
                       onChange={(v) =>
                         updateRoom({
-                          walls: room.walls.map((w) =>
-                            w.id === wall.id
-                              ? { ...w, [endpoint]: { ...w[endpoint], [axis]: v } }
-                              : w,
-                          ),
+                          walls: moveJunction(room.walls, wall[endpoint], { ...wall[endpoint], [axis]: v }),
                         })
                       }
                     />
@@ -1142,17 +1138,7 @@ export function ProjectEditor({ project }: { project: Project }) {
                   onChange={(v) => {
                     const angle = Math.atan2(wall.b.y - wall.a.y, wall.b.x - wall.a.x);
                     updateRoom({
-                      walls: room.walls.map((w) =>
-                        w.id === wall.id
-                          ? {
-                              ...w,
-                              b: {
-                                x: Math.round(w.a.x + v * Math.cos(angle)),
-                                y: Math.round(w.a.y + v * Math.sin(angle)),
-                              },
-                            }
-                          : w,
-                      ),
+                      walls: moveJunction(room.walls, wall.b, { x: Math.round(wall.a.x + v * Math.cos(angle)), y: Math.round(wall.a.y + v * Math.sin(angle)) }),
                     });
                   }}
                 />
@@ -1166,17 +1152,7 @@ export function ProjectEditor({ project }: { project: Project }) {
                     const length = distance(wall.a, wall.b),
                       angle = (v * Math.PI) / 180;
                     updateRoom({
-                      walls: room.walls.map((w) =>
-                        w.id === wall.id
-                          ? {
-                              ...w,
-                              b: {
-                                x: Math.round(w.a.x + length * Math.cos(angle)),
-                                y: Math.round(w.a.y + length * Math.sin(angle)),
-                              },
-                            }
-                          : w,
-                      ),
+                      walls: moveJunction(room.walls, wall.b, { x: Math.round(wall.a.x + length * Math.cos(angle)), y: Math.round(wall.a.y + length * Math.sin(angle)) }),
                     });
                   }}
                 />
