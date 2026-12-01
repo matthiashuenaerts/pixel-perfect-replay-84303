@@ -89,7 +89,7 @@ export const finishModelSchema = z.object({
 });
 export const decorSchema = z.object({
   id: z.string().uuid(), roomId: z.string().uuid(),
-  kind: z.enum(["plant", "vase", "glass", "bowl", "pendant"]),
+  kind: z.string().min(1).max(80),
   x: z.number().finite(), y: z.number().finite(), z: z.number().nonnegative(),
   rotation: z.number().finite().default(0), scale: z.number().min(0.05).max(5).default(1),
 });

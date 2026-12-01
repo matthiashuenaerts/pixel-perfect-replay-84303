@@ -54,41 +54,108 @@ export function projectOnWall(p: Point, w: Wall) {
   const t = l2 ? Math.max(0, Math.min(1, ((p.x - w.a.x) * dx + (p.y - w.a.y) * dy) / l2)) : 0;
   return { x: w.a.x + dx * t, y: w.a.y + dy * t };
 }
+const overlap = (a0: number, a1: number, b0: number, b1: number) => Math.min(a1, b1) - Math.max(a0, b0);
+const range = (points: Point[], axis: Point, origin: Point): [number, number] => {
+  const values = points.map((p) => (p.x - origin.x) * axis.x + (p.y - origin.y) * axis.y);
+  return [Math.min(...values), Math.max(...values)];
+};
+export const normalizeAngle = (deg: number) => { const a = ((deg % 360) + 360) % 360; return Math.abs(a - Math.round(a)) < 0.01 ? Math.round(a) % 360 : a; };
+export function itemCenter(i: Pick<Placed, "x" | "y" | "w" | "d" | "rotation">): Point {
+  const a = (i.rotation * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
+  return { x: i.x + (i.w / 2) * c - (i.d / 2) * s, y: i.y + (i.w / 2) * s + (i.d / 2) * c };
+}
+/** Turn an item around its own centre, so it stays where the user sees it. */
+export function rotateAboutCenter<T extends Pick<Placed, "x" | "y" | "w" | "d" | "rotation">>(i: T, deg: number): T {
+  const center = itemCenter(i), rotation = normalizeAngle(i.rotation + deg);
+  const a = (rotation * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
+  return { ...i, rotation, x: Math.round(center.x - (i.w / 2) * c + (i.d / 2) * s), y: Math.round(center.y - (i.w / 2) * s - (i.d / 2) * c) };
+}
+/**
+ * Snap a dragged cabinet: back against the nearest wall face (turning to face the room),
+ * ends against room corners and neighbouring cabinets, never overlapping a neighbour.
+ * Away from walls it keeps its angle and lines up with nearby cabinets.
+ */
 export function snapPlacement(item: Placed, room: Room, others: Placed[], tolerance = 120): Placed {
-  let next = { ...item, x: snapGrid(item.x), y: snapGrid(item.y) };
-  let best = tolerance;
+  const center = itemCenter(item);
+  const near = others.filter((o) => o.id !== item.id && o.roomId === item.roomId);
+  const stacked = (o: Placed) => o.z < item.z + item.h && item.z < o.z + o.h;
+  let best: { u: Point; n: Point; start: Point; length: number; half: number; score: number } | null = null;
   for (const w of room.walls) {
-    const p = projectOnWall(item, w);
-    const d = distance(item, p);
-    if (d < best) {
-      best = d;
-      next = {
-        ...next,
-        x: Math.round(p.x - (w.b.y - w.a.y) / Math.max(1, distance(w.a, w.b)) * w.thickness / 2),
-        y: Math.round(p.y + (w.b.x - w.a.x) / Math.max(1, distance(w.a, w.b)) * w.thickness / 2),
-        rotation: (Math.atan2(w.b.y - w.a.y, w.b.x - w.a.x) * 180) / Math.PI,
-      };
+    const length = distance(w.a, w.b);
+    if (length < 1) continue;
+    const dir = { x: (w.b.x - w.a.x) / length, y: (w.b.y - w.a.y) / length };
+    const along = (center.x - w.a.x) * dir.x + (center.y - w.a.y) * dir.y;
+    if (along < -tolerance || along > length + tolerance) continue;
+    const side = (center.x - w.a.x) * -dir.y + (center.y - w.a.y) * dir.x;
+    const u = side >= 0 ? dir : { x: -dir.x, y: -dir.y };
+    const gap = Math.abs(side) - w.thickness / 2 - item.d / 2;
+    if (gap > tolerance) continue;
+    const same = Math.abs(normalizeAngle((Math.atan2(u.y, u.x) * 180) / Math.PI) - normalizeAngle(item.rotation)) < 1;
+    const score = Math.abs(gap) - (same ? tolerance / 2 : 0);
+    if (!best || score < best.score) best = { u, n: { x: -u.y, y: u.x }, start: side >= 0 ? w.a : w.b, length, half: w.thickness / 2, score };
+  }
+  const u = best?.u ?? { x: Math.cos((item.rotation * Math.PI) / 180), y: Math.sin((item.rotation * Math.PI) / 180) };
+  const n = best?.n ?? { x: -u.y, y: u.x };
+  const origin = best?.start ?? { x: 0, y: 0 };
+  let t: number, back: number;
+  if (best) {
+    t = (center.x - origin.x) * u.x + (center.y - origin.y) * u.y - item.w / 2;
+    back = best.half;
+    const min = best.half, max = best.length - best.half - item.w;
+    if (max >= min) t = Math.abs(t - min) < tolerance || t < min ? min : Math.abs(t - max) < tolerance || t > max ? max : t;
+  } else {
+    const x = snapGrid(item.x, 10), y = snapGrid(item.y, 10);
+    t = x * u.x + y * u.y; back = x * n.x + y * n.y;
+  }
+  const boxes = near.map((o) => ({ o, t: range(footprint(o), u, origin), b: range(footprint(o), n, origin) }));
+  if (!best) {
+    // Free-standing: line the back or the front up with a neighbour first.
+    let d = tolerance;
+    for (const box of boxes) {
+      if (overlap(t - tolerance, t + item.w + tolerance, box.t[0], box.t[1]) <= 0) continue;
+      for (const value of [box.b[0], box.b[1] - item.d, ...(stacked(box.o) ? [box.b[1], box.b[0] - item.d] : [])])
+        if (Math.abs(value - back) < d) { d = Math.abs(value - back); back = value; }
     }
   }
-  for (const other of others) {
-    if (
-      other.id === item.id ||
-      other.roomId !== item.roomId ||
-      Math.abs(other.rotation - next.rotation) > 1 ||
-      other.z !== next.z
-    )
-      continue;
-    const angle = next.rotation * Math.PI / 180;
-    const c = Math.cos(angle), s = Math.sin(angle);
-    const candidates = [
-      { x: other.x + other.w * c, y: other.y + other.w * s },
-      { x: other.x - next.w * c, y: other.y - next.w * s },
-    ];
-    const corner = candidates.sort((a, b) => distance(item, a) - distance(item, b))[0];
-    if (corner && distance(item, corner) < tolerance)
-      next = { ...next, x: Math.round(corner.x), y: Math.round(corner.y) };
+  let d = tolerance, snapped = t;
+  for (const box of boxes) {
+    if (overlap(back, back + item.d, box.b[0], box.b[1]) <= 1) continue;
+    const candidates = stacked(box.o) ? [box.t[1], box.t[0] - item.w] : [box.t[0], box.t[1] - item.w];
+    for (const value of candidates) if (Math.abs(value - t) < d) { d = Math.abs(value - t); snapped = value; }
   }
-  return next;
+  t = snapped;
+  for (const box of boxes) {
+    // Push out of a neighbour it would still overlap.
+    if (!stacked(box.o) || overlap(back, back + item.d, box.b[0], box.b[1]) <= 1 || overlap(t, t + item.w, box.t[0], box.t[1]) <= 1) continue;
+    t = t + item.w / 2 < (box.t[0] + box.t[1]) / 2 ? box.t[0] - item.w : box.t[1];
+  }
+  return {
+    ...item,
+    x: Math.round(origin.x + u.x * t + n.x * back),
+    y: Math.round(origin.y + u.y * t + n.y * back),
+    rotation: best ? normalizeAngle((Math.atan2(u.y, u.x) * 180) / Math.PI) : item.rotation,
+  };
+}
+/** Height (mm) of the highest cabinet or countertop under a point, or the floor. */
+export function surfaceHeight(p: Point, items: Placed[], roomId: string): number {
+  let top = 0;
+  for (const i of items) {
+    if (i.roomId !== roomId) continue;
+    const a = (i.rotation * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
+    const lx = (p.x - i.x) * c + (p.y - i.y) * s, ly = -(p.x - i.x) * s + (p.y - i.y) * c;
+    if (lx >= 0 && lx <= i.w && ly >= 0 && ly <= i.d) top = Math.max(top, i.z + i.h);
+  }
+  return top;
+}
+export type Edge = "left" | "right" | "front" | "back";
+/** Move one edge of an item by delta mm (positive grows), keeping the opposite edge in place. */
+export function resizeEdge<T extends Pick<Placed, "x" | "y" | "w" | "d" | "rotation">>(i: T, edge: Edge, delta: number, min = 50): T {
+  const a = (i.rotation * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
+  if (edge === "right") return { ...i, w: Math.max(min, Math.round(i.w + delta)) };
+  if (edge === "front") return { ...i, d: Math.max(min, Math.round(i.d + delta)) };
+  if (edge === "left") { const w = Math.max(min, Math.round(i.w + delta)), g = w - i.w; return { ...i, w, x: Math.round(i.x - g * c), y: Math.round(i.y - g * s) }; }
+  const d = Math.max(min, Math.round(i.d + delta)), g = d - i.d;
+  return { ...i, d, x: Math.round(i.x + g * s), y: Math.round(i.y - g * c) };
 }
 /** Move a wall junction and every wall sharing it, preserving a closed room. */
 export function moveJunction(walls: Wall[], origin: Point, target: Point): Wall[] {
