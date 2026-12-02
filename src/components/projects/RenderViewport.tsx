@@ -1,12 +1,12 @@
 import { useEffect, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
-import { Color, DataTexture, FloatType, PerspectiveCamera, RGBAFormat, Vector3 } from "three";
+import { DataTexture, EquirectangularReflectionMapping, FloatType, LinearFilter, PerspectiveCamera, Plane, Raycaster, RGBAFormat, Vector2, Vector3 } from "three";
 import type { OrbitControls as Controls } from "three-stdlib";
 import type { WebGLPathTracer } from "three-gpu-pathtracer";
 import type { Scene } from "@/lib/planner/model";
 
-export type ViewportApi = { capture: () => Promise<Blob>; camera: () => { position: [number, number, number]; target: [number, number, number]; fov: number }; restore: (view: Scene["cameras"][number]) => void };
+export type ViewportApi = { capture: () => Promise<Blob>; camera: () => { position: [number, number, number]; target: [number, number, number]; fov: number }; restore: (view: Scene["cameras"][number]) => void; view: (preset: "3d" | "top" | "front") => void; floorPoint: (clientX: number, clientY: number) => { x: number; y: number } | null };
 type Props = { target: [number, number, number]; rendering: boolean; samples: number; width: number; fov: number; onApi: (api: ViewportApi | null) => void; onProgress: (count: number) => void; onError: (message: string) => void; onReady: () => void };
 
 export function RenderViewport({ target, rendering, samples, width, fov, onApi, onProgress, onError, onReady }: Props) {
@@ -25,6 +25,19 @@ export function RenderViewport({ target, rendering, samples, width, fov, onApi, 
       }),
       camera: () => ({ position: camera.position.toArray() as [number, number, number], target: (controls.current?.target ?? new Vector3(...target)).toArray() as [number, number, number], fov: camera instanceof PerspectiveCamera ? camera.fov : 50 }),
       restore: (view) => { camera.position.fromArray(view.position); controls.current?.target.fromArray(view.target); if (camera instanceof PerspectiveCamera) { camera.fov = view.fov; camera.updateProjectionMatrix(); } controls.current?.update(); },
+      view: (preset) => {
+        const t = controls.current?.target ?? new Vector3(...target), dist = Math.max(4, camera.position.distanceTo(t));
+        if (preset === "top") camera.position.set(t.x, t.y + dist * 1.2, t.z + 0.01);
+        else if (preset === "front") camera.position.set(t.x, 1.4, t.z + dist);
+        else camera.position.set(t.x + dist * 0.55, t.y + dist * 0.6, t.z + dist * 0.6);
+        controls.current?.update();
+      },
+      floorPoint: (clientX, clientY) => {
+        const r = gl.domElement.getBoundingClientRect(), ray = new Raycaster();
+        ray.setFromCamera(new Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1), camera);
+        const p = ray.ray.intersectPlane(new Plane(new Vector3(0, 1, 0), 0), new Vector3());
+        return p ? { x: Math.round(p.x * 1000), y: Math.round(p.z * 1000) } : null;
+      },
     });
     return () => onApi(null);
   }, [gl, scene, camera, rendering, target, onApi]);
@@ -44,13 +57,16 @@ export function RenderViewport({ target, rendering, samples, width, fov, onApi, 
         const offset = (y * 64 + x) * 4;
         data[offset] = light; data[offset + 1] = light * 0.97; data[offset + 2] = light * 0.92; data[offset + 3] = 1;
       }
-      environment = new DataTexture(data, 64, 32, RGBAFormat, FloatType); environment.needsUpdate = true;
+      environment = new DataTexture(data, 64, 32, RGBAFormat, FloatType); environment.mapping = EquirectangularReflectionMapping; environment.minFilter = environment.magFilter = LinearFilter; environment.needsUpdate = true;
       const snapshot = scene.clone(true); snapshot.environment = environment;
       // Selection helpers are not included in the customer render.
-      snapshot.traverse((object) => { if ("material" in object && object.material && typeof object.material === "object" && "wireframe" in object.material && object.material.wireframe) object.visible = false; });
+      snapshot.traverse((object) => { if (object.userData["helper"]) object.visible = false; });
       const pt = new WebGLPathTracer(gl); pt.bounces = 6; pt.renderDelay = 0; pt.fadeDuration = 0; pt.minSamples = 1; pt.tiles.set(2, 2); pt.textureSize.set(1024, 1024);
       tracer.current = pt;
-      await pt.setSceneAsync(snapshot, camera);
+      // Built on the main thread: the asynchronous build needs a separate worker that is not set up here.
+      await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+      if (cancelled) return;
+      pt.setScene(snapshot, camera);
       if (cancelled) return;
       starting.current = false;
     }).catch((error: unknown) => { if (!cancelled) onError(error instanceof Error ? error.message : "Path tracing is unavailable on this device"); });

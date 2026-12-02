@@ -1,4 +1,5 @@
-import type { Placed } from "./model";
+import type { Item } from "@/lib/library";
+import { placeItem, type Placed, type Scene } from "./model";
 import { footprint, itemCenter, normalizeAngle, surfaceHeight } from "./geometry";
 
 export type Surface = { x: number; y: number; w: number; d: number; z: number; rotation: number; run: string; modelId: string | null };
@@ -72,4 +73,11 @@ export function detectCountertops(items: Placed[], roomId: string, options: Coun
     for (let p = 0; p < parts; p++) result.push({ ...s, x: Math.round(s.x + u.x * length * p), y: Math.round(s.y + u.y * length * p), w: Math.round(length), d: Math.round(s.d) });
   }
   return result;
+}
+
+/** Countertop sections ready to place: one library worktop per detected surface, at the cabinets' top height. */
+export function countertopItems(scene: Scene, roomId: string, source: Item, options: CountertopOptions & { thickness?: number } = {}): Placed[] {
+  return detectCountertops(scene.items, roomId, { maxLength: source.width_max, ...options }).map((s) => ({
+    ...placeItem(source, roomId, s.x, s.y), w: s.w, d: s.d, h: Math.max(1, Math.round(options.thickness ?? source.height_mm)), z: s.z, rotation: s.rotation, run: s.run, modelId: s.modelId ?? scene.defaultModelId,
+  }));
 }

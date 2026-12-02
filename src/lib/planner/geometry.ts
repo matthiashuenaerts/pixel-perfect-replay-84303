@@ -157,6 +157,74 @@ export function resizeEdge<T extends Pick<Placed, "x" | "y" | "w" | "d" | "rotat
   const d = Math.max(min, Math.round(i.d + delta)), g = d - i.d;
   return { ...i, d, x: Math.round(i.x + g * s), y: Math.round(i.y - g * c) };
 }
+/** Distance (mm) from a point, along a direction, to the nearest wall face; null when no wall is ahead. */
+export function wallDistance(p: Point, dir: Point, room: Room): number | null {
+  let best: number | null = null;
+  for (const w of room.walls) {
+    const ex = w.b.x - w.a.x, ey = w.b.y - w.a.y, den = dir.x * ey - dir.y * ex, length = Math.hypot(ex, ey);
+    if (Math.abs(den) < 1e-9 || length < 1) continue;
+    const t = ((w.a.x - p.x) * ey - (w.a.y - p.y) * ex) / den, s = ((w.a.x - p.x) * dir.y - (w.a.y - p.y) * dir.x) / den;
+    if (s < 0 || s > 1 || t <= 0) continue;
+    const face = t - ((w.thickness / 2) * length) / Math.abs(den);
+    if (face > -w.thickness && (best === null || face < best)) best = face;
+  }
+  return best;
+}
+/** Gap (mm) between one edge of an item and the wall it faces. */
+export function edgeGap(i: Pick<Placed, "x" | "y" | "w" | "d" | "rotation">, edge: Edge, room: Room): number | null {
+  const a = (i.rotation * Math.PI) / 180, u = { x: Math.cos(a), y: Math.sin(a) }, n = { x: -u.y, y: u.x };
+  const at = (lx: number, ly: number) => ({ x: i.x + u.x * lx + n.x * ly, y: i.y + u.y * lx + n.y * ly });
+  if (edge === "left") return wallDistance(at(0, i.d / 2), { x: -u.x, y: -u.y }, room);
+  if (edge === "right") return wallDistance(at(i.w, i.d / 2), u, room);
+  if (edge === "front") return wallDistance(at(i.w / 2, i.d), n, room);
+  return wallDistance(at(i.w / 2, 0), { x: -n.x, y: -n.y }, room);
+}
+const fit = (v: number, min: number, max: number, step: number) => Math.max(min, Math.min(max, Math.round(v / Math.max(1, step)) * Math.max(1, step)));
+/**
+ * Resize a placed item by dragging one edge: cabinets follow their own size limits and steps,
+ * countertops move freely in 10 mm steps and stop exactly at a wall that is within reach.
+ */
+export function resizePlaced(item: Placed, edge: Edge, delta: number, room?: Room): Placed {
+  const s = item.snapshot, worktop = s.mount === "worktop", across = edge === "left" || edge === "right";
+  const size = across ? item.w : item.d;
+  const min = worktop ? 50 : across ? s.width_min : s.depth_min, max = across ? s.width_max : s.depth_max;
+  let target = fit(size + delta, Math.min(min, max), Math.max(max, min), worktop ? 10 : across ? s.width_step : s.depth_step);
+  if (worktop && room) {
+    const gap = edgeGap(item, edge, room);
+    if (gap !== null && Math.abs(size + gap - target) < 60) target = Math.max(50, Math.round(size + gap));
+  }
+  return resizeEdge(item, edge, target - size);
+}
+/**
+ * Where a newly added cabinet goes without dragging: beside (or above/below) the selected cabinet,
+ * otherwise the first free place along a wall, back against the wall face.
+ */
+export function autoPlace(item: Placed, room: Room, others: Placed[], anchor?: Placed): Placed {
+  const near = others.filter((o) => o.roomId === item.roomId);
+  const free = (c: Placed) => !near.some((o) => collides(c, o));
+  if (anchor) {
+    const a = (anchor.rotation * Math.PI) / 180, u = { x: Math.cos(a), y: Math.sin(a) };
+    const stacked = anchor.z < item.z + item.h && item.z < anchor.z + anchor.h;
+    for (const offset of stacked ? [anchor.w, -item.w] : [0, anchor.w, -item.w]) {
+      const c = { ...item, rotation: anchor.rotation, x: Math.round(anchor.x + u.x * offset), y: Math.round(anchor.y + u.y * offset) };
+      if (free(c)) return c;
+    }
+  }
+  const ends = room.walls.flatMap((w) => [w.a, w.b]);
+  const mid = { x: ends.reduce((n, p) => n + p.x, 0) / Math.max(1, ends.length), y: ends.reduce((n, p) => n + p.y, 0) / Math.max(1, ends.length) };
+  for (const w of room.walls) {
+    const length = distance(w.a, w.b);
+    if (length < item.w + w.thickness) continue;
+    const dir = { x: (w.b.x - w.a.x) / length, y: (w.b.y - w.a.y) / length };
+    const inside = (mid.x - w.a.x) * -dir.y + (mid.y - w.a.y) * dir.x >= 0;
+    const u = inside ? dir : { x: -dir.x, y: -dir.y }, n = { x: -u.y, y: u.x }, start = inside ? w.a : w.b, half = w.thickness / 2;
+    for (let t = half; t + item.w <= length - half; t += 50) {
+      const c = { ...item, rotation: normalizeAngle((Math.atan2(u.y, u.x) * 180) / Math.PI), x: Math.round(start.x + u.x * t + n.x * half), y: Math.round(start.y + u.y * t + n.y * half) };
+      if (free(c)) return c;
+    }
+  }
+  return snapPlacement(item, room, others);
+}
 /** Move a wall junction and every wall sharing it, preserving a closed room. */
 export function moveJunction(walls: Wall[], origin: Point, target: Point): Wall[] {
   return walls.map((w) => ({ ...w, a: distance(w.a, origin) < 1 ? target : w.a, b: distance(w.b, origin) < 1 ? target : w.b }));

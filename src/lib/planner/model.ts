@@ -86,6 +86,7 @@ export const finishModelSchema = z.object({
   id: z.string().uuid(), name: z.string().min(1),
   slots: z.record(z.string(), z.string()),
   style: z.enum(["flat", "shaker"]).default("flat"),
+  handle: z.enum(["bar", "knob", "none"]).default("bar"),
 });
 export const decorSchema = z.object({
   id: z.string().uuid(), roomId: z.string().uuid(),
@@ -102,6 +103,8 @@ export const appearanceSchema = z.object({
   sunAngle: z.number().min(0).max(360).default(45),
   underCabinet: z.boolean().default(true),
   cutaway: z.boolean().default(true),
+  ceiling: z.boolean().default(true),
+  spots: z.boolean().default(true),
 });
 export const sceneSchema = z.object({
   schemaVersion: z.literal(1),
