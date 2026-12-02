@@ -15,9 +15,6 @@ import type { Scene, Room, Decor } from "@/lib/planner/model";
 import { bounds } from "@/lib/planner/geometry";
 import { RoomScene, type SurfacePalette } from "./RoomScene";
 import { RenderViewport, type ViewportApi } from "./RenderViewport";
-import plant from "@/assets/models/potted_plant_01.glb.asset.json";
-import vase from "@/assets/models/ceramic_vase_01.glb.asset.json";
-import bowl from "@/assets/models/wooden_bowl_01.glb.asset.json";
 
 type Props = { scene: Scene; room: Room; materials: Material[]; projectId: string; orgId: string; selected: string[]; readonly: boolean; onChange: (scene: Scene) => void; onSelect: (id: string) => void };
 export function RoomStudio(props: Props) {
@@ -26,6 +23,7 @@ export function RoomStudio(props: Props) {
   const [rendering, setRendering] = useState(false), [progress, setProgress] = useState(0), [samples, setSamples] = useState(128), [width, setWidth] = useState(1920), [fov, setFov] = useState(50), [busy, setBusy] = useState(false), [ready, setReady] = useState(false), [showroom, setShowroom] = useState(false), [cameraName, setCameraName] = useState("");
   const api = useRef<ViewportApi | null>(null), container = useRef<HTMLDivElement>(null);
   const [renderError, setRenderError] = useState("");
+  const [draft, setDraft] = useState<Scene | null>(null), pending = useRef<Scene | null>(null);
   const [palette, setPalette] = useState<SurfacePalette>({ carcass: "", front: "", handle: "", floor: "", wall: "", sky: "", light: "" });
   useEffect(() => {
     const css = getComputedStyle(document.documentElement);
@@ -90,7 +88,7 @@ export function RoomStudio(props: Props) {
     <div className={showroom ? "h-[calc(100dvh-54px)]" : "grid min-w-0 lg:grid-cols-[minmax(0,1fr)_220px]"}>
       <div className={showroom ? "relative h-full" : "relative h-[600px] min-w-0 lg:h-[calc(100dvh-340px)] lg:min-h-[500px]"} {...(ready ? { "data-scene-ready": "true" } : {})}>
         {palette.sky && <Canvas shadows dpr={[1, 1.5]} gl={{ antialias: true, preserveDrawingBuffer: true, toneMapping: ACESFilmicToneMapping }} camera={{ position: [target[0] + Math.max(3, b.width / 1300), 3.8, target[2] + Math.max(4, b.height / 1000)], fov, near: 0.05, far: 100 }} onPointerMissed={() => props.onSelect("")}>
-          <RoomScene {...props} urls={urls} palette={{ ...palette, light: temperatureColor(appearance.kelvin) }} assets={{ plant: { url: plant.url, height: 0.55 }, vase: { url: vase.url, height: 0.26 }, bowl: { url: bowl.url, height: 0.12 } }} />
+          <RoomScene {...props} scene={draft ?? scene} selected={rendering ? [] : props.selected} urls={urls} palette={{ ...palette, light: temperatureColor(appearance.kelvin) }} editable={!readonly && !rendering} onDraft={(next) => { pending.current = next; setDraft(next); }} onCommit={() => { const next = pending.current; pending.current = null; setDraft(null); if (next) onChange(next); }} />
           <RenderViewport target={target} rendering={rendering} samples={samples} width={width} fov={fov} onApi={onApi} onProgress={setProgress} onError={onError} onReady={onReady} />
         </Canvas>}
         {!ready && <div className="absolute inset-0 flex items-center justify-center bg-card text-muted-foreground"><Loader2 className="mr-2 animate-spin" />Loading room…</div>}

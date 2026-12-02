@@ -21,7 +21,7 @@ export function FinishModels({ scene, materials, selected, readonly, onChange }:
         return m ? [[slot, m.id]] : [];
       }),
     );
-    const next: FinishModel = { id: crypto.randomUUID(), name: copy ? `${copy.name} copy` : `Model ${scene.models.length + 1}`, slots: copy ? { ...copy.slots } : slots, style: copy?.style ?? "flat" };
+    const next: FinishModel = { id: crypto.randomUUID(), name: copy ? `${copy.name} copy` : `Model ${scene.models.length + 1}`, slots: copy ? { ...copy.slots } : slots, style: copy?.style ?? "flat", handle: copy?.handle ?? "bar" };
     onChange({ ...scene, models: [...scene.models, next], defaultModelId: scene.defaultModelId ?? next.id });
     setActive(next.id);
   }
