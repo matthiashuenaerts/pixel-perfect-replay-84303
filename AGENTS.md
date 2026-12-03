@@ -40,3 +40,4 @@ use the editor.
 - Keep react-konva on the React-compatible minor release (19.2.x for React 19.2). Why: newer renderer minors can reject React at runtime even when compilation succeeds.
 - Keep project finish models, room appearance, decor, cameras and gallery references in the versioned scene; resolve linked material slots before saving and calculating. Why: one model edit updates every linked cabinet without breaking revision restore or normalized pricing rows.
 - Load the R3F studio lazily from the authenticated editor, with browser path tracing as a separate on-demand import and private Supabase render uploads. Why: avoids server WebGL imports and keeps GPU work opt-in.
+- Cabinet snapping, auto-placement and countertop detection are pure functions in `src/lib/planner`; the 2D plan and the 3D studio both call them and never reimplement placement. Why: one behaviour in both views, testable without a browser.

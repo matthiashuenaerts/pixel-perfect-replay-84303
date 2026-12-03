@@ -84,7 +84,8 @@ import {
   type Tool,
   type PlanLayers,
 } from "@/lib/planner/model";
-import { bounds, collides, distance, snapPlacement, snapGrid, moveJunction, projectOnWall } from "@/lib/planner/geometry";
+import { autoPlace, bounds, collides, distance, snapPlacement, snapGrid, moveJunction, projectOnWall, rotateAboutCenter, surfaceHeight } from "@/lib/planner/geometry";
+import { countertopItems } from "@/lib/planner/countertop";
 const PlanCanvas = lazy(() => import("./PlanCanvas"));
 const RoomStudio = lazy(() => import("./RoomStudio").then((m) => ({ default: m.RoomStudio })));
 export function ProjectEditor({ project }: { project: Project }) {
@@ -354,12 +355,12 @@ export function ProjectEditor({ project }: { project: Project }) {
   function addLibrary(id: string, p?: Point) {
     const source = library.data?.find((i) => i.id === id);
     if (!source || !room) return;
-    const b = bounds(room);
-    const placed = snapPlacement(
-      { ...placeItem(source, room.id, p?.x ?? b.x + 200, p?.y ?? b.y + 200), modelId: scene.defaultModelId },
-      room,
-      scene.items,
-    );
+    const base: Placed = { ...placeItem(source, room.id, 0, 0), modelId: scene.defaultModelId };
+    if (source.mount === "worktop") base.z = (p ? surfaceHeight(p, scene.items, room.id) : item ? item.z + item.h : 0) || 900;
+    // Dropped: snap around the drop point. Clicked: beside the selected cabinet or the first free wall space.
+    const placed = p
+      ? snapPlacement({ ...base, x: p.x - base.w / 2, y: p.y - base.d / 2 }, room, scene.items, 200)
+      : autoPlace(base, room, scene.items, item);
     commit({ ...scene, items: [...scene.items, placed] });
     setSelected([placed.id]);
     setTool("select");
@@ -467,53 +468,56 @@ export function ProjectEditor({ project }: { project: Project }) {
     setSelected(added.map((i) => i.id));
     toast.success(`${added.length} cabinets placed`);
   }
-  function worktops() {
+  function worktops(mode: "auto" | "piece" = "auto") {
     if (!room) return;
     const source = library.data?.find((i) => i.mount === "worktop");
     if (!source) {
       toast.error("No worktop is available in the library");
       return;
     }
-    const groups = new Map<string, Placed[]>();
-    for (const i of activeItems.filter((i) => i.run && i.z === 0 && i.snapshot.mount === "floor")) {
-      const key = `${i.run}:${i.rotation}`;
-      groups.set(key, [...(groups.get(key) ?? []), i]);
+    if (mode === "piece") {
+      const b = bounds(room), base = item;
+      const a = ((base?.rotation ?? 0) * Math.PI) / 180;
+      const onTop = base && base.snapshot.mount !== "worktop";
+      const piece: Placed = {
+        ...placeItem(source, room.id, 0, 0),
+        x: Math.round(base ? base.x + (onTop ? 0 : base.w * Math.cos(a)) : b.x + b.width / 2 - 600),
+        y: Math.round(base ? base.y + (onTop ? 0 : base.w * Math.sin(a)) : b.y + b.height / 2 - 300),
+        w: onTop ? base.w : 1200,
+        d: base ? (onTop ? base.d + 20 : base.d) : 635,
+        z: base ? (onTop ? base.z + base.h : base.z) : 900,
+        rotation: base?.rotation ?? 0,
+        modelId: base?.modelId ?? scene.defaultModelId,
+      };
+      commit({ ...scene, items: [...scene.items, piece] });
+      setSelected([piece.id]);
+      return;
     }
-    const added: Placed[] = [];
-    for (const run of groups.values()) {
-      const first = run[0];
-      if (!first) continue;
-      const a = (first.rotation * Math.PI) / 180,
-        c = Math.cos(a),
-        s = Math.sin(a);
-      const sorted = [...run].sort((i, j) => (i.x - j.x) * c + (i.y - j.y) * s);
-      const begin = sorted[0],
-        end = sorted[sorted.length - 1];
-      if (!begin || !end) continue;
-      let remaining = (end.x - begin.x) * c + (end.y - begin.y) * s + end.w,
-        offset = 0;
-      while (remaining > 0) {
-        const width = Math.min(remaining, source.width_max);
-        added.push({
-          ...placeItem(source, room.id, begin.x + offset * c, begin.y + offset * s),
-          w: Math.round(width),
-          d: Math.max(...run.map((i) => i.d)),
-          z: Math.max(...run.map((i) => i.z + i.h)),
-          rotation: first.rotation,
-          run: first.run,
-          modelId: first.modelId ?? scene.defaultModelId,
-        });
-        remaining -= width;
-        offset += width;
-        if (added.length > 100) break;
-      }
-    }
+    const added = countertopItems(scene, room.id, source);
     if (!added.length) {
-      toast.error("Assign base cabinets to a run first");
+      toast.error("No base cabinets without a countertop were found");
       return;
     }
     commit({ ...scene, items: [...scene.items, ...added] });
-    toast.success(`${added.length} worktop sections added`);
+    setSelected(added.map((i) => i.id));
+    toast.success(`${added.length} countertop ${added.length === 1 ? "section" : "sections"} added`);
+  }
+  function rotateSelection(deg = 90) {
+    commit({
+      ...scene,
+      items: scene.items.map((i) => (selected.includes(i.id) ? rotateAboutCenter(i, deg) : i)),
+      decor: scene.decor.map((d) => (selected.includes(d.id) ? { ...d, rotation: (((d.rotation + deg) % 360) + 360) % 360 } : d)),
+    });
+  }
+  function duplicateSelection() {
+    if (!room) return;
+    const items: Placed[] = [];
+    for (const i of scene.items.filter((i) => selected.includes(i.id)))
+      items.push(autoPlace({ ...i, id: crypto.randomUUID() }, room, [...scene.items, ...items], i));
+    const decor = scene.decor.filter((d) => selected.includes(d.id)).map((d) => ({ ...d, id: crypto.randomUUID(), x: d.x + 150 }));
+    if (!items.length && !decor.length) return;
+    commit({ ...scene, items: [...scene.items, ...items], decor: [...scene.decor, ...decor] });
+    setSelected([...items, ...decor].map((i) => i.id));
   }
   async function restore(v: number) {
     if (!window.confirm(`Restore revision ${v}? This creates a new saved revision.`)) return;
@@ -693,26 +697,16 @@ export function ProjectEditor({ project }: { project: Project }) {
           <Icon label="Undo" icon={Undo2} disabled={!manage || !undo.length} onClick={doUndo} />
           <Icon label="Redo" icon={Redo2} disabled={!manage || !redo.length} onClick={doRedo} />
           <Icon
-            label="Copy selection"
+            label="Duplicate selection"
             icon={Copy}
-            disabled={!manage || !item}
-            onClick={() => {
-              copy();
-              paste();
-            }}
+            disabled={!manage || !selected.length}
+            onClick={duplicateSelection}
           />
           <Icon
             label="Rotate selection"
             icon={RotateCw}
-            disabled={!manage || !item}
-            onClick={() =>
-              commit({
-                ...scene,
-                items: scene.items.map((i) =>
-                  selected.includes(i.id) ? { ...i, rotation: (i.rotation + 90) % 360 } : i,
-                ),
-              })
-            }
+            disabled={!manage || !selected.length}
+            onClick={() => rotateSelection(90)}
           />
           <Icon
             label="Delete selection"
@@ -981,7 +975,7 @@ export function ProjectEditor({ project }: { project: Project }) {
               />
             </Suspense>
           ) : view === "3d" ? (
-            <Suspense fallback={<Skeleton className="h-[620px] w-full" />}><RoomStudio scene={scene} room={room} materials={materials.data ?? []} selected={selected} readonly={!manage} orgId={project.organization_id} projectId={project.id} onChange={commit} onSelect={(id) => select(id)} /></Suspense>
+            <Suspense fallback={<Skeleton className="h-[620px] w-full" />}><RoomStudio scene={scene} room={room} materials={materials.data ?? []} selected={selected} readonly={!manage} orgId={project.organization_id} projectId={project.id} onChange={commit} onSelect={select} onDropItem={addLibrary} onCountertop={worktops} onRotate={rotateSelection} onDuplicate={duplicateSelection} onRemove={remove} /></Suspense>
           ) : (
             <WallElevation
               room={room}
@@ -1291,9 +1285,9 @@ export function ProjectEditor({ project }: { project: Project }) {
                     <LayoutTemplate />
                     Place layout
                   </Button>
-                  <Button variant="outline" className="w-full" size="sm" onClick={worktops}>
+                  <Button variant="outline" className="w-full" size="sm" onClick={() => worktops()}>
                     <Plus />
-                    Generate worktops
+                    Detect countertops
                   </Button>
                 </>
               )}

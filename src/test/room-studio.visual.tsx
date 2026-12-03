@@ -11,7 +11,7 @@ export function mountStudioCheck(container: HTMLElement, initial: Scene, materia
     const [scene, setScene] = useState(initial), [selected, setSelected] = useState<string[]>([]);
     const room = scene.rooms[0];
     if (!room) return null;
-    return <RoomStudio scene={scene} room={room} materials={materials} projectId="visual-check" orgId="visual-check" selected={selected} readonly={false} onChange={setScene} onSelect={(id) => setSelected(id ? [id] : [])} />;
+    return <RoomStudio scene={scene} room={room} materials={materials} projectId="visual-check" orgId="visual-check" selected={selected} readonly={false} onChange={setScene} onSelect={(id) => setSelected(id ? [id] : [])} onDropItem={() => undefined} onCountertop={() => undefined} onRotate={() => undefined} onDuplicate={() => undefined} onRemove={() => undefined} />;
   }
   createRoot(container).render(<Check />);
 }

@@ -7,6 +7,7 @@
 - [ ] Signed-in project walkthrough — blocked because this external Supabase does not provide an agent sign-in session.
 - [ ] Phase 5: 3D view, materials, lighting, design rules, variants.
 - [ ] Phase 6: path-traced renders, cameras, gallery, showroom, share link.
-- [ ] Current build: intuitive room snapping and visual guides; project finish models shared by cabinets and prices; live 3D, room finishes, lights/decor, cameras, browser renders and gallery.
+- [x] Building in 3D: drag/drop from library, wall and neighbour snapping, resize dots, rotate/duplicate/delete bar, view buttons, countertop detection (L/U) and edge extending, 37 decor items with pictures, handle types, ceiling and spots.
+- [ ] Check in the signed-in app: path-traced render completes, 3D dragging and countertop buttons behave as intended (not browser-tested, on user request).
 - [ ] Contact/invitation emails — waits on email provider choice.
 - [ ] Real plan prices — waits on user.

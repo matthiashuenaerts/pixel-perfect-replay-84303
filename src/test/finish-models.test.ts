@@ -10,7 +10,7 @@ const item: Placed = {
 };
 describe("shared project cabinet models", () => {
   it("one model edit changes every linked cabinet without changing unrelated cabinet defaults", () => {
-    const models = [{ id: modelId, name: "Oak", slots: { front: "oak" }, style: "flat" as const, handle: "bar" as const as const }];
+    const models = [{ id: modelId, name: "Oak", slots: { front: "oak" }, style: "flat" as const, handle: "bar" as const }];
     const second = { ...item, id: crypto.randomUUID() };
     expect(resolveSlots(item, models)).toEqual({ front: "oak", carcass: "board" });
     expect(resolveSlots(second, models)["front"]).toBe("oak");
@@ -26,7 +26,7 @@ describe("shared project cabinet models", () => {
     expect(cost("sage").sales.toFixed(2)).toBe("81.56");
   });
   it("persists models and resolves normalized material slots without mutating editor state", () => {
-    const scene = { ...newScene(rectangleRoom()), items: [item], models: [{ id: modelId, name: "Oak", slots: { front: "oak" }, style: "flat" as const, handle: "bar" as const as const }] };
+    const scene = { ...newScene(rectangleRoom()), items: [item], models: [{ id: modelId, name: "Oak", slots: { front: "oak" }, style: "flat" as const, handle: "bar" as const }] };
     const saved = sceneSchema.parse(resolveScene(scene));
     expect(saved.items[0]?.slots["front"]).toBe("oak");
     expect(saved.items[0]?.modelId).toBe(modelId);
