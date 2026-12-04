@@ -1,8 +1,9 @@
 import { useEffect, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
-import { DataTexture, EquirectangularReflectionMapping, FloatType, LinearFilter, PerspectiveCamera, Plane, Raycaster, RGBAFormat, Vector2, Vector3 } from "three";
+import { CustomBlending, DataTexture, Mesh, type Material, EquirectangularReflectionMapping, FloatType, LinearFilter, PerspectiveCamera, Plane, Raycaster, RGBAFormat, Vector2, Vector3 } from "three";
 import type { OrbitControls as Controls } from "three-stdlib";
+import { FullScreenQuad } from "three/examples/jsm/postprocessing/Pass.js";
 import type { WebGLPathTracer } from "three-gpu-pathtracer";
 import type { Scene } from "@/lib/planner/model";
 
@@ -21,7 +22,7 @@ export function RenderViewport({ target, rendering, samples, width, fov, onApi, 
     onApi({
       capture: () => new Promise((resolve, reject) => {
         if (!rendering) gl.render(scene, camera);
-        gl.domElement.toBlob((blob) => blob ? resolve(blob) : reject(new Error("The image could not be captured")), "image/png");
+        (rendering ? despeckle(gl.domElement) : gl.domElement).toBlob((blob) => blob ? resolve(blob) : reject(new Error("The image could not be captured")), "image/png");
       }),
       camera: () => ({ position: camera.position.toArray() as [number, number, number], target: (controls.current?.target ?? new Vector3(...target)).toArray() as [number, number, number], fov: camera instanceof PerspectiveCamera ? camera.fov : 50 }),
       restore: (view) => { camera.position.fromArray(view.position); controls.current?.target.fromArray(view.target); if (camera instanceof PerspectiveCamera) { camera.fov = view.fov; camera.updateProjectionMatrix(); } controls.current?.update(); },
@@ -47,7 +48,7 @@ export function RenderViewport({ target, rendering, samples, width, fov, onApi, 
     starting.current = true;
     const pixelRatio = gl.getPixelRatio();
     gl.setPixelRatio(1); gl.setSize(width, Math.round(width * size.height / size.width), false);
-    let environment: DataTexture | null = null;
+    let environment: DataTexture | null = null, denoise: FullScreenQuad | null = null;
     void import("three-gpu-pathtracer").then(async ({ WebGLPathTracer }) => {
       if (cancelled) return;
       // A local equirectangular sky is used for progressive light transport; no external HDR dependency.
@@ -60,8 +61,23 @@ export function RenderViewport({ target, rendering, samples, width, fov, onApi, 
       environment = new DataTexture(data, 64, 32, RGBAFormat, FloatType); environment.mapping = EquirectangularReflectionMapping; environment.minFilter = environment.magFilter = LinearFilter; environment.needsUpdate = true;
       const snapshot = scene.clone(true); snapshot.environment = environment;
       // Selection helpers are not included in the customer render.
-      snapshot.traverse((object) => { if (object.userData["helper"]) object.visible = false; });
-      const pt = new WebGLPathTracer(gl); pt.bounces = 6; pt.renderDelay = 0; pt.fadeDuration = 0; pt.minSamples = 1; pt.tiles.set(2, 2); pt.textureSize.set(1024, 1024);
+      // Tiny glowing parts (spot lenses, light strips) are only found by chance and leave white dots, so in the
+      // render they just look lit; the lamps placed beside them do the lighting.
+      snapshot.traverse((object) => {
+        if (object.userData["helper"]) object.visible = false;
+        if (!(object instanceof Mesh)) return;
+        const calm = (m: Material) => { const e = m as Material & { emissiveIntensity?: number }; if ((e.emissiveIntensity ?? 0) <= 1) return m; const c = m.clone() as typeof e; c.emissiveIntensity = 1; return c; };
+        object.material = Array.isArray(object.material) ? object.material.map(calm) : calm(object.material as Material);
+      });
+      const pt = new WebGLPathTracer(gl); pt.bounces = 5; pt.filterGlossyFactor = 0.6; pt.renderDelay = 0; pt.fadeDuration = 0; pt.minSamples = 1; pt.tiles.set(2, 2); pt.textureSize.set(1024, 1024);
+      const { DenoiseMaterial } = await import("three-gpu-pathtracer");
+      const quad = new FullScreenQuad(new DenoiseMaterial({ map: null, blending: CustomBlending, premultipliedAlpha: gl.getContextAttributes()?.premultipliedAlpha ?? true }));
+      denoise = quad;
+      pt.renderToCanvasCallback = (target, renderer, source) => {
+        const m = quad.material as InstanceType<typeof DenoiseMaterial> & { sigma: number; threshold: number; kSigma: number; map: unknown; opacity: number };
+        m.sigma = 2.5; m.threshold = 0.06; m.kSigma = 1; m.opacity = (source.material as Material).opacity; m.map = target.texture;
+        const auto = renderer.autoClear; renderer.autoClear = false; quad.render(renderer); renderer.autoClear = auto;
+      };
       tracer.current = pt;
       // Built on the main thread: the asynchronous build needs a separate worker that is not set up here.
       await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
@@ -70,7 +86,7 @@ export function RenderViewport({ target, rendering, samples, width, fov, onApi, 
       if (cancelled) return;
       starting.current = false;
     }).catch((error: unknown) => { if (!cancelled) onError(error instanceof Error ? error.message : "Path tracing is unavailable on this device"); });
-    return () => { cancelled = true; tracer.current?.dispose(); tracer.current = null; environment?.dispose(); starting.current = false; gl.setPixelRatio(pixelRatio); gl.setSize(size.width, size.height, false); };
+    return () => { cancelled = true; tracer.current?.dispose(); tracer.current = null; environment?.dispose(); denoise?.material.dispose(); denoise?.dispose(); starting.current = false; gl.setPixelRatio(pixelRatio); gl.setSize(size.width, size.height, false); };
   }, [rendering, samples, width, gl, scene, camera, size.width, size.height, onError]);
   useFrame((state) => {
     const pt = tracer.current;
@@ -81,4 +97,25 @@ export function RenderViewport({ target, rendering, samples, width, fov, onApi, 
     if (!ready.current && state.clock.elapsedTime > 0.1) { ready.current = true; onReady(); }
   }, 1);
   return <OrbitControls ref={controls} makeDefault target={target} enabled={!rendering} minDistance={0.3} maxDistance={30} maxPolarAngle={Math.PI / 2 - 0.01} enableDamping dampingFactor={0.12} />;
+}
+/** Replaces single stray bright pixels (left over light noise) with the tone of their surroundings. */
+function despeckle(source: HTMLCanvasElement): HTMLCanvasElement {
+  const w = source.width, h = source.height, out = document.createElement("canvas"); out.width = w; out.height = h;
+  const ctx = out.getContext("2d"); if (!ctx) return source;
+  ctx.drawImage(source, 0, 0);
+  const image = ctx.getImageData(0, 0, w, h), d = image.data, src = new Uint8ClampedArray(d);
+  const lum = (i: number) => (src[i] ?? 0) * 0.299 + (src[i + 1] ?? 0) * 0.587 + (src[i + 2] ?? 0) * 0.114;
+  const around = [-w - 1, -w, -w + 1, -1, 1, w - 1, w, w + 1];
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+    const p = y * w + x, own = lum(p * 4);
+    if (own < 60) continue;
+    let first = 0, second = 0, brightest = -1;
+    for (const o of around) { const l = lum((p + o) * 4); if (l > first) { second = first; first = l; brightest = o; } else if (l > second) second = l; }
+    if (own <= second + 34) continue;
+    let r = 0, g = 0, b = 0;
+    for (const o of around) { if (o === brightest) continue; const i = (p + o) * 4; r += src[i] ?? 0; g += src[i + 1] ?? 0; b += src[i + 2] ?? 0; }
+    d[p * 4] = r / 7; d[p * 4 + 1] = g / 7; d[p * 4 + 2] = b / 7;
+  }
+  ctx.putImageData(image, 0, 0);
+  return out;
 }

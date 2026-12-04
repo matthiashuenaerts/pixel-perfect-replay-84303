@@ -1,12 +1,13 @@
 import { Suspense, useEffect, useMemo, useRef } from "react";
 import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { Environment, Lightformer, useGLTF } from "@react-three/drei";
-import { BackSide, Box3, CanvasTexture, Color, DoubleSide, Mesh, MeshStandardMaterial, Plane, RepeatWrapping, Shape, SRGBColorSpace, TextureLoader, Vector3, type Group, type Ray, type Texture } from "three";
+import { BackSide, Box3, CanvasTexture, DoubleSide, Mesh, MeshStandardMaterial, Plane, RepeatWrapping, Shape, SRGBColorSpace, TextureLoader, Vector3, type Group, type Ray, type Texture } from "three";
 import type { Material } from "@/lib/library";
 import type { Scene, Room, Placed, Decor } from "@/lib/planner/model";
 import { bounds, distance, projectOnWall, resizePlaced, snapGrid, snapPlacement, surfaceHeight, type Edge } from "@/lib/planner/geometry";
 import { resolveSlots } from "@/lib/planner/finishes";
 import { decorEntry, type DecorEntry } from "@/lib/planner/decor";
+import { SURFACE_SIZE, surfaceTexture, type SurfaceKind } from "./surfaces";
 
 export type SurfacePalette = { carcass: string; front: string; handle: string; floor: string; wall: string; sky: string; light: string };
 export type SceneProps = {
@@ -20,41 +21,12 @@ export type SceneProps = {
 };
 
 const UP = new Vector3(0, 1, 0);
-const patterns = new Map<string, HTMLCanvasElement>();
-function texturePattern(kind: "wood" | "tile" | "stone", color: string): CanvasTexture {
-  const key = `${kind}:${color}`;
-  let canvas = patterns.get(key);
-  if (!canvas) {
-    canvas = document.createElement("canvas"); canvas.width = 512; canvas.height = 512;
-    const ctx = canvas.getContext("2d");
-    if (ctx) {
-      ctx.fillStyle = color; ctx.fillRect(0, 0, 512, 512);
-      let seed = 21;
-      const random = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
-      for (let n = 0; n < (kind === "stone" ? 6000 : 1600); n++) {
-        ctx.strokeStyle = new Color(color).multiplyScalar(0.88 + random() * 0.24).getStyle();
-        ctx.lineWidth = kind === "wood" ? random() * 1.6 : 1;
-        const x = random() * 512, y = random() * 512;
-        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(kind === "wood" ? x + random() * 5 : x + 1, kind === "wood" ? y + 40 + random() * 200 : y + 1); ctx.stroke();
-      }
-      if (kind !== "stone") {
-        ctx.strokeStyle = new Color(color).multiplyScalar(0.75).getStyle(); ctx.lineWidth = 2;
-        for (let x = 0; x <= 512; x += kind === "wood" ? 128 : 256) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 512); ctx.stroke(); }
-        ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(512, 0); ctx.stroke();
-      }
-    }
-    patterns.set(key, canvas);
-  }
-  const texture = new CanvasTexture(canvas); texture.colorSpace = SRGBColorSpace; texture.wrapS = texture.wrapT = RepeatWrapping;
-  return texture;
-}
-
 function useSurface(material: Material | undefined, fallback: string, urls: Record<string, string>, size: [number, number] = [1, 1], look: { roughness: number; metalness: number } = { roughness: 0.6, metalness: 0 }) {
   const result = useMemo(() => {
     const color = material?.color ?? fallback;
     const mat = new MeshStandardMaterial({ color, roughness: material?.roughness ?? look.roughness, metalness: material?.metalness ?? look.metalness });
     if (material?.has_grain || material?.kind === "worktop") {
-      mat.map = texturePattern(material.has_grain ? "wood" : "stone", color); mat.color.set("white");
+      mat.map = surfaceTexture(material.has_grain ? "wood" : "stone", color); mat.color.set("white");
       const scale = (material.texture_scale_mm || 1000) / 1000;
       mat.map.repeat.set(size[0] / scale, size[1] / scale);
     }
@@ -228,6 +200,63 @@ function Cabinet({ item, scene, room, materials, urls, palette, selected, editab
 
 /* ---------- room shell ---------- */
 
+const WALL_LOOK: Record<Scene["appearance"]["wall"], { roughness: number; bump: number }> = { paint: { roughness: 0.92, bump: 0 }, plaster: { roughness: 0.97, bump: 0.6 }, brick: { roughness: 0.9, bump: 2.5 }, concrete: { roughness: 0.85, bump: 0.8 } };
+/** One solid stretch of wall; the finish continues unbroken across neighbouring stretches. */
+function WallPiece({ x, y, w, h, thick, kind, color }: { x: number; y: number; w: number; h: number; thick: number; kind: Scene["appearance"]["wall"]; color: string }) {
+  const map = useMemo(() => {
+    const t = surfaceTexture(kind, color), size = SURFACE_SIZE[kind];
+    t.repeat.set(w / size, h / size); t.offset.set((x - w / 2) / size, (y - h / 2) / size); return t;
+  }, [kind, color, x, y, w, h]);
+  useEffect(() => () => map.dispose(), [map]);
+  const look = WALL_LOOK[kind];
+  return <mesh position={[x, y, 0]} castShadow receiveShadow><boxGeometry args={[w, h, thick]} /><meshStandardMaterial map={map} bumpMap={look.bump ? map : null} bumpScale={look.bump} roughness={look.roughness} /></mesh>;
+}
+
+function WindowUnit({ fw, fh, thick, low, trim, glass, metal }: { fw: number; fh: number; thick: number; low: boolean; trim: React.ReactNode; glass: React.ReactNode; metal: React.ReactNode }) {
+  const sashes = fw > 1.2 ? 2 : 1, sw = (fw - 0.1 - (sashes - 1) * 0.05) / sashes;
+  return <>
+    {[-1, 1].map((s) => <mesh key={`j${s}`} position={[s * (fw / 2 - 0.025), 0, 0]} castShadow><boxGeometry args={[0.05, fh, 0.075]} />{trim}</mesh>)}
+    {[-1, 1].map((s) => <mesh key={`r${s}`} position={[0, s * (fh / 2 - 0.025), 0]} castShadow><boxGeometry args={[fw, 0.05, 0.075]} />{trim}</mesh>)}
+    {sashes === 2 && <mesh castShadow><boxGeometry args={[0.05, fh - 0.1, 0.075]} />{trim}</mesh>}
+    {Array.from({ length: sashes }, (_, i) => {
+      const cx = sashes === 1 ? 0 : (i === 0 ? -1 : 1) * (sw / 2 + 0.025), sh = fh - 0.1, inner = sashes === 1 ? 1 : i === 0 ? 1 : -1;
+      return <group key={i} position={[cx, 0, 0]}>
+        {[-1, 1].map((s) => <mesh key={`a${s}`} position={[s * (sw / 2 - 0.022), 0, 0]} castShadow><boxGeometry args={[0.044, sh, 0.056]} />{trim}</mesh>)}
+        {[-1, 1].map((s) => <mesh key={`b${s}`} position={[0, s * (sh / 2 - 0.022), 0]} castShadow><boxGeometry args={[sw - 0.088, 0.044, 0.056]} />{trim}</mesh>)}
+        {[-0.01, 0.01].map((z) => <mesh key={z} position={[0, 0, z]}><boxGeometry args={[sw - 0.086, sh - 0.086, 0.004]} />{glass}</mesh>)}
+        {[-1, 1].map((s) => <group key={`h${s}`} position={[inner * (sw / 2 - 0.022), 0, s * 0.034]}>
+          <mesh><boxGeometry args={[0.026, 0.07, 0.012]} />{metal}</mesh>
+          <mesh position={[0, -0.05, s * 0.016]}><boxGeometry args={[0.016, 0.12, 0.014]} />{metal}</mesh>
+        </group>)}
+      </group>;
+    })}
+    {!low && [-1, 1].map((s) => <mesh key={`s${s}`} position={[0, -fh / 2 - 0.016, s * (thick / 2 + 0.03)]} castShadow receiveShadow><boxGeometry args={[fw + 0.1, 0.032, 0.11]} />{trim}</mesh>)}
+  </>;
+}
+
+function DoorUnit({ fw, fh, thick, trim, metal }: { fw: number; fh: number; thick: number; trim: React.ReactNode; metal: React.ReactNode }) {
+  const lw = fw - 0.07, lh = fh - 0.04, handleY = 1.02 - fh / 2;
+  return <>
+    {[-1, 1].map((s) => <mesh key={`l${s}`} position={[s * (fw / 2 - 0.015), 0, 0]} castShadow><boxGeometry args={[0.03, fh, thick + 0.004]} />{trim}</mesh>)}
+    <mesh position={[0, fh / 2 - 0.015, 0]} castShadow><boxGeometry args={[fw, 0.03, thick + 0.004]} />{trim}</mesh>
+    {[-1, 1].flatMap((side) => [
+      ...[-1, 1].map((s) => <mesh key={`a${side}${s}`} position={[s * (fw / 2 + 0.02), 0.035, side * (thick / 2 + 0.008)]} castShadow><boxGeometry args={[0.075, fh + 0.07, 0.016]} />{trim}</mesh>),
+      <mesh key={`t${side}`} position={[0, fh / 2 + 0.035, side * (thick / 2 + 0.008)]} castShadow><boxGeometry args={[fw + 0.115, 0.075, 0.016]} />{trim}</mesh>,
+    ])}
+    <mesh position={[0, -0.02, 0]} castShadow receiveShadow><boxGeometry args={[lw, lh, 0.04]} />{trim}</mesh>
+    {[-1, 1].flatMap((side) => [
+      <mesh key={`u${side}`} position={[0, lh * 0.2 - 0.02, side * 0.023]} castShadow><boxGeometry args={[lw - 0.24, lh * 0.46, 0.008]} />{trim}</mesh>,
+      <mesh key={`d${side}`} position={[0, -lh * 0.28 - 0.02, side * 0.023]} castShadow><boxGeometry args={[lw - 0.24, lh * 0.3, 0.008]} />{trim}</mesh>,
+      <group key={`h${side}`} position={[lw / 2 - 0.075, handleY, side * 0.02]}>
+        <mesh position={[0, 0, side * 0.006]} rotation-x={Math.PI / 2}><cylinderGeometry args={[0.026, 0.026, 0.01, 24]} />{metal}</mesh>
+        <mesh position={[0, 0, side * 0.03]} rotation-x={Math.PI / 2}><cylinderGeometry args={[0.009, 0.009, 0.045, 12]} />{metal}</mesh>
+        <mesh position={[-0.055, 0, side * 0.05]} castShadow><boxGeometry args={[0.13, 0.018, 0.016]} />{metal}</mesh>
+      </group>,
+    ])}
+    {[-lh / 2 + 0.2, 0, lh / 2 - 0.2].map((y) => <mesh key={y} position={[-lw / 2 - 0.004, y - 0.02, 0.024]}><cylinderGeometry args={[0.007, 0.007, 0.09, 10]} />{metal}</mesh>)}
+  </>;
+}
+
 function Walls({ room, scene, palette }: Pick<SceneProps, "room" | "scene" | "palette">) {
   const groups = useRef<(Group | null)[]>([]);
   const { camera } = useThree();
@@ -239,11 +268,16 @@ function Walls({ room, scene, palette }: Pick<SceneProps, "room" | "scene" | "pa
       group.visible = !scene.appearance.cutaway || dot >= 0;
     });
   });
-  const trim = <meshStandardMaterial color={palette.carcass} roughness={0.55} />;
+  const trim = <meshStandardMaterial color={palette.carcass} roughness={0.45} />;
+  const metal = <meshStandardMaterial color={palette.handle} metalness={0.85} roughness={0.3} />;
+  const glass = <meshStandardMaterial color="#dfeef5" roughness={0.03} metalness={0} transparent opacity={0.1} depthWrite={false} />;
+  const kind = scene.appearance.wall, color = scene.appearance.wallColor;
   return <>{room.walls.map((wall, i) => {
     const length = distance(wall.a, wall.b) / 1000, height = wall.height / 1000, thick = wall.thickness / 1000;
+    // Walls run slightly past their end points so corners close without a notch.
+    const ext = Math.max(0, thick / 2 - 0.001);
     const openings = room.features.filter((f) => ["door", "window", "opening"].includes(f.kind) && distance(f, projectOnWall(f, wall)) <= Math.max(250, wall.thickness)).map((f) => ({ ...f, offset: distance(wall.a, projectOnWall(f, wall)) / 1000 })).sort((a, b) => a.offset - b.offset);
-    const segments: { x: number; w: number; y: number; h: number }[] = [], skirting: { x: number; w: number }[] = []; let cursor = 0, floor = 0;
+    const segments: { x: number; w: number; y: number; h: number }[] = [], skirting: { x: number; w: number }[] = []; let cursor = -ext, floor = 0;
     for (const f of openings) {
       const start = Math.max(cursor, Math.min(length, f.offset)), end = Math.min(length, start + f.width / 1000);
       if (start > cursor) segments.push({ x: (start + cursor) / 2, w: start - cursor, y: height / 2, h: height });
@@ -253,24 +287,15 @@ function Walls({ room, scene, palette }: Pick<SceneProps, "room" | "scene" | "pa
       if (bottom < 0.07) { if (start > floor) skirting.push({ x: (start + floor) / 2, w: start - floor }); floor = end; }
       cursor = end;
     }
-    if (cursor < length) segments.push({ x: (length + cursor) / 2, w: length - cursor, y: height / 2, h: height });
+    if (cursor < length + ext) segments.push({ x: (length + ext + cursor) / 2, w: length + ext - cursor, y: height / 2, h: height });
     if (floor < length) skirting.push({ x: (length + floor) / 2, w: length - floor });
     return <group key={wall.id} ref={(g) => { groups.current[i] = g; }} position={[wall.a.x / 1000, 0, wall.a.y / 1000]} rotation-y={-Math.atan2(wall.b.y - wall.a.y, wall.b.x - wall.a.x)}>
-      {segments.filter((s) => s.w > 0 && s.h > 0).map((s, j) => <mesh key={j} position={[s.x, s.y, 0]} castShadow receiveShadow><boxGeometry args={[s.w, s.h, thick]} /><meshStandardMaterial color={scene.appearance.wallColor} roughness={0.9} /></mesh>)}
-      {skirting.filter((s) => s.w > 0.02).flatMap((s, j) => [-1, 1].map((side) => <mesh key={`k${j}${side}`} position={[s.x, 0.035, side * (thick / 2 + 0.006)]} receiveShadow><boxGeometry args={[s.w, 0.07, 0.012]} />{trim}</mesh>))}
+      {segments.filter((s) => s.w > 0 && s.h > 0).map((s, j) => <WallPiece key={j} {...s} thick={thick} kind={kind} color={color} />)}
+      {skirting.filter((s) => s.w > 0.02).flatMap((s, j) => [-1, 1].map((side) => <mesh key={`k${j}${side}`} position={[s.x, 0.045, side * (thick / 2 + 0.007)]} castShadow receiveShadow><boxGeometry args={[s.w, 0.09, 0.014]} />{trim}</mesh>))}
       {openings.filter((f) => f.kind !== "opening").map((f) => {
-        const fw = f.width / 1000, fh = Math.min(height - f.sill / 1000, f.height / 1000), deep = thick + 0.03;
+        const fw = f.width / 1000, fh = Math.min(height - f.sill / 1000, f.height / 1000);
         return <group key={f.id} position={[f.offset + fw / 2, f.sill / 1000 + fh / 2, 0]}>
-          {[-1, 1].map((s) => <mesh key={s} position={[s * (fw / 2 - 0.025), 0, 0]} castShadow><boxGeometry args={[0.05, fh, deep]} />{trim}</mesh>)}
-          <mesh position={[0, fh / 2 - 0.025, 0]} castShadow><boxGeometry args={[fw, 0.05, deep]} />{trim}</mesh>
-          {f.kind === "window" ? <>
-            <mesh position={[0, -fh / 2 + 0.02, 0]} castShadow><boxGeometry args={[fw + 0.06, 0.04, thick + 0.1]} />{trim}</mesh>
-            {fw > 1.2 && <mesh><boxGeometry args={[0.04, fh, 0.05]} />{trim}</mesh>}
-            <mesh><boxGeometry args={[fw - 0.1, fh - 0.09, 0.006]} /><meshStandardMaterial color={palette.sky} roughness={0.05} metalness={0.1} transparent opacity={0.22} /></mesh>
-          </> : <>
-            <mesh position={[0, -0.025, 0]} castShadow receiveShadow><boxGeometry args={[fw - 0.1, fh - 0.05, 0.04]} />{trim}</mesh>
-            {[-1, 1].map((s) => <mesh key={`l${s}`} position={[fw / 2 - 0.13, 1.02 - fh / 2, s * 0.045]} rotation-z={Math.PI / 2}><cylinderGeometry args={[0.009, 0.009, 0.13, 12]} /><meshStandardMaterial color={palette.handle} metalness={0.85} roughness={0.3} /></mesh>)}
-          </>}
+          {f.kind === "window" ? <WindowUnit fw={fw} fh={fh} thick={thick} low={f.sill < 60} trim={trim} glass={glass} metal={metal} /> : <DoorUnit fw={fw} fh={fh} thick={thick} trim={trim} metal={metal} />}
         </group>;
       })}
     </group>;
@@ -324,29 +349,48 @@ export function RoomScene(props: SceneProps) {
     const points = room.walls.length >= 3 ? room.walls.map((w) => w.a) : [{ x: b.x, y: b.y }, { x: b.x + b.width, y: b.y }, { x: b.x + b.width, y: b.y + b.height }, { x: b.x, y: b.y + b.height }];
     points.forEach((p, i) => { if (i === 0) shape.moveTo(p.x / 1000, -p.y / 1000); else shape.lineTo(p.x / 1000, -p.y / 1000); }); shape.closePath(); return shape;
   }, [room.walls, b.x, b.y, b.width, b.height]);
-  const floor = useMemo(() => { const t = texturePattern(appearance.floor, appearance.floorColor); t.repeat.set(1.5, 1.5); return t; }, [appearance.floor, appearance.floorColor]);
+  const floorKind: SurfaceKind = appearance.floor === "wood" ? "planks" : appearance.floor;
+  const floor = useMemo(() => { const t = surfaceTexture(floorKind, appearance.floorColor), k = 1 / SURFACE_SIZE[floorKind]; t.repeat.set(k, k); return t; }, [floorKind, appearance.floorColor]);
   useEffect(() => () => floor.dispose(), [floor]);
-  const angle = appearance.sunAngle * Math.PI / 180, evening = appearance.lighting === "evening";
+  const angle = appearance.sunAngle * Math.PI / 180, evening = appearance.lighting === "evening", studio = appearance.lighting === "studio";
+  const lawn = useMemo(() => { const t = surfaceTexture("lawn", evening ? "#2c3a2a" : "#6f8f52"); t.repeat.set(80 / SURFACE_SIZE.lawn, 80 / SURFACE_SIZE.lawn); return t; }, [evening]);
+  useEffect(() => () => lawn.dispose(), [lawn]);
+  const sky = useMemo(() => {
+    const canvas = document.createElement("canvas"); canvas.width = 4; canvas.height = 256;
+    const ctx = canvas.getContext("2d");
+    if (ctx) {
+      const [top, horizon] = studio ? ["#cfd2d6", "#f1f1f0"] : evening ? ["#0f1830", "#e2a071"] : ["#4f8fd6", "#dbe9f4"];
+      const g = ctx.createLinearGradient(0, 0, 0, 128); g.addColorStop(0, top); g.addColorStop(1, horizon);
+      ctx.fillStyle = horizon; ctx.fillRect(0, 0, 4, 256); ctx.fillStyle = g; ctx.fillRect(0, 0, 4, 128);
+    }
+    const t = new CanvasTexture(canvas); t.colorSpace = SRGBColorSpace; return t;
+  }, [evening, studio]);
+  useEffect(() => () => sky.dispose(), [sky]);
   const center: [number, number, number] = [(b.x + b.width / 2) / 1000, 0, (b.y + b.height / 2) / 1000];
-  const ceiling = room.height / 1000;
+  const ceiling = room.height / 1000, reach = Math.max(b.width, b.height) / 2000 + 2.5;
+  // With every wall standing the ceiling blocks the sun, so daylight only falls in through the windows.
+  const closed = appearance.ceiling && !appearance.cutaway;
   const spots = useMemo(() => {
     const nx = Math.max(1, Math.min(4, Math.round(b.width / 1500))), nz = Math.max(1, Math.min(3, Math.round(b.height / 1500))), list: [number, number][] = [];
     for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) list.push([(b.x + (b.width * (i + 0.5)) / nx) / 1000, (b.y + (b.height * (j + 0.5)) / nz) / 1000]);
     return list;
   }, [b.x, b.y, b.width, b.height]);
   const lit = Math.max(1, Math.ceil(spots.length / 4));
+  const floorLook = { wood: [0.48, 0.5], tile: [0.28, 1.2], marble: [0.12, 0], concrete: [0.6, 0.4] }[appearance.floor] ?? [0.5, 0];
   return <>
     <color attach="background" args={[palette.sky]} />
-    <ambientLight intensity={evening ? 0.3 : 0.6} />
-    <hemisphereLight args={[palette.sky, appearance.floorColor, evening ? 0.3 : 0.65]} />
-    <directionalLight position={[center[0] + 5 * Math.cos(angle), 6, center[2] + 5 * Math.sin(angle)]} intensity={(evening ? 0.4 : 2.8) * appearance.intensity} color={palette.light} castShadow shadow-mapSize={[2048, 2048]} shadow-camera-left={-8} shadow-camera-right={8} shadow-camera-top={8} shadow-camera-bottom={-8} shadow-bias={-0.0002} shadow-normalBias={0.02} />
-    <Environment resolution={128}><Lightformer intensity={3 * appearance.intensity} position={[center[0], 5, center[2]]} rotation-x={Math.PI / 2} scale={[8, 8, 1]} /><Lightformer intensity={1.5} position={[center[0] - 5, 2, center[2]]} rotation-y={Math.PI / 2} scale={[5, 4, 1]} color={palette.sky} /></Environment>
-    <mesh rotation-x={-Math.PI / 2} position={[center[0], -0.02, center[2]]} receiveShadow raycast={() => null}><circleGeometry args={[40, 48]} /><meshStandardMaterial color={palette.wall} roughness={1} /></mesh>
-    <mesh rotation-x={-Math.PI / 2} receiveShadow><shapeGeometry args={[shape]} /><meshStandardMaterial map={floor} roughness={appearance.floor === "wood" ? 0.5 : 0.3} /></mesh>
-    {appearance.ceiling && <mesh rotation-x={-Math.PI / 2} position={[0, ceiling, 0]} raycast={() => null}><shapeGeometry args={[shape]} /><meshStandardMaterial color={appearance.wallColor} roughness={0.95} side={BackSide} /></mesh>}
+    <mesh position={center} userData={{ helper: true }} raycast={() => null}><sphereGeometry args={[70, 32, 16]} /><meshBasicMaterial map={sky} side={BackSide} fog={false} toneMapped={false} depthWrite={false} /></mesh>
+    <ambientLight intensity={evening ? 0.28 : closed ? 0.7 : 0.5} />
+    <hemisphereLight args={[palette.sky, appearance.floorColor, evening ? 0.3 : 0.6]} />
+    <directionalLight position={[center[0] + 6 * Math.cos(angle), evening ? 2.2 : 5, center[2] + 6 * Math.sin(angle)]} target-position={center} intensity={(evening ? 0.6 : 3) * appearance.intensity} color={evening ? "#ffb27a" : palette.light} castShadow shadow-mapSize={[4096, 4096]} shadow-camera-left={-reach} shadow-camera-right={reach} shadow-camera-top={reach} shadow-camera-bottom={-reach} shadow-camera-near={0.5} shadow-camera-far={30} shadow-bias={-0.0003} shadow-normalBias={0.03} shadow-radius={3} />
+    <Environment resolution={128}><Lightformer intensity={3 * appearance.intensity} position={[center[0], 5, center[2]]} rotation-x={Math.PI / 2} scale={[8, 8, 1]} /><Lightformer intensity={1.5} position={[center[0] - 5, 2, center[2]]} rotation-y={Math.PI / 2} scale={[5, 4, 1]} color={palette.sky} /><Lightformer intensity={1} position={[center[0] + 5, 2, center[2]]} rotation-y={-Math.PI / 2} scale={[5, 4, 1]} color={palette.light} /></Environment>
+    <mesh rotation-x={-Math.PI / 2} position={[center[0], -0.02, center[2]]} receiveShadow raycast={() => null}><circleGeometry args={[40, 48]} />{studio ? <meshStandardMaterial color={palette.wall} roughness={1} /> : <meshStandardMaterial map={lawn} roughness={1} />}</mesh>
+    <mesh rotation-x={-Math.PI / 2} receiveShadow><shapeGeometry args={[shape]} /><meshStandardMaterial map={floor} bumpMap={floorLook[1] ? floor : null} bumpScale={floorLook[1] ?? 0} roughness={floorLook[0] ?? 0.5} envMapIntensity={appearance.floor === "marble" ? 1.2 : 0.7} /></mesh>
+    {appearance.ceiling && <mesh rotation-x={-Math.PI / 2} position={[0, ceiling, 0]} castShadow={closed} raycast={() => null}><shapeGeometry args={[shape]} /><meshStandardMaterial color="#fbfaf7" roughness={0.95} side={BackSide} /></mesh>}
     {appearance.ceiling && appearance.spots && spots.map(([x, z], i) => <group key={i} position={[x, ceiling - 0.004, z]}>
-      <mesh rotation-x={Math.PI / 2} raycast={() => null}><circleGeometry args={[0.045, 24]} /><meshStandardMaterial color={palette.light} emissive={palette.light} emissiveIntensity={evening ? 9 : 4} /></mesh>
-      {i % lit === 0 && <pointLight position={[0, -0.1, 0]} color={palette.light} intensity={(evening ? 5 : 1.5) * appearance.intensity} distance={6} decay={2} />}
+      <mesh rotation-x={Math.PI / 2} raycast={() => null}><ringGeometry args={[0.04, 0.055, 24]} /><meshStandardMaterial color="#e9e8e4" metalness={0.6} roughness={0.3} /></mesh>
+      <mesh rotation-x={Math.PI / 2} raycast={() => null}><circleGeometry args={[0.04, 24]} /><meshStandardMaterial color={palette.light} emissive={palette.light} emissiveIntensity={evening ? 9 : 4} /></mesh>
+      {i % lit === 0 && <pointLight position={[0, -0.1, 0]} color={palette.light} intensity={(evening ? 5 : closed ? 3 : 1.5) * appearance.intensity} distance={6} decay={2} />}
     </group>)}
     <Walls room={room} scene={scene} palette={palette} />
     {scene.items.filter((i) => i.roomId === room.id).map((item) => <Cabinet key={item.id} {...props} item={item} />)}

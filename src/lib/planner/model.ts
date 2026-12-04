@@ -96,7 +96,8 @@ export const decorSchema = z.object({
 });
 export const appearanceSchema = z.object({
   wallColor: z.string().default("#f2f1ed"), floorColor: z.string().default("#aaa79f"),
-  floor: z.enum(["wood", "tile"]).default("wood"),
+  floor: z.enum(["wood", "tile", "marble", "concrete"]).default("wood"),
+  wall: z.enum(["paint", "plaster", "brick", "concrete"]).default("paint"),
   lighting: z.enum(["day", "evening", "studio"]).default("day"),
   intensity: z.number().min(0).max(5).default(1),
   kelvin: z.number().min(2200).max(6500).default(3500),

@@ -6,22 +6,22 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { supabase } from "@/integrations/supabase/client";
 import { uploadProjectFile } from "@/lib/projects";
 import type { Material } from "@/lib/library";
-import type { Scene, Room, Decor } from "@/lib/planner/model";
+import { appearanceSchema, type Scene, type Room, type Decor } from "@/lib/planner/model";
 import { bounds, edgeGap, itemCenter, resizeEdge, resizePlaced, surfaceHeight, type Edge } from "@/lib/planner/geometry";
 import { DECOR, DECOR_CATEGORIES, decorEntry, type DecorCategory } from "@/lib/planner/decor";
 import { RoomScene, type SurfacePalette } from "./RoomScene";
 import { RenderViewport, type ViewportApi } from "./RenderViewport";
 
-type Props = { scene: Scene; room: Room; materials: Material[]; projectId: string; orgId: string; selected: string[]; readonly: boolean; onChange: (scene: Scene) => void; onSelect: (id: string, add?: boolean) => void; onDropItem: (id: string, p: { x: number; y: number }) => void; onCountertop: (mode: "auto" | "piece") => void; onRotate: (deg: number) => void; onDuplicate: () => void; onRemove: () => void };
+type Props = { scene: Scene; room: Room; materials: Material[]; projectId: string; orgId: string; selected: string[]; readonly: boolean; onChange: (scene: Scene) => void; onSelect: (id: string, add?: boolean) => void; onDropItem: (id: string, p: { x: number; y: number }) => void; onCountertop: (mode: "auto" | "piece") => void; onRotate: (deg: number) => void; onDuplicate: () => void; onRemove: () => void; panel: "build" | "room" | "decor" | "render" | null };
 export function RoomStudio(props: Props) {
   const { scene, room, readonly, onChange } = props;
   const [urls, setUrls] = useState<Record<string, string>>({}), [renderUrls, setRenderUrls] = useState<Record<string, string>>({});
-  const [rendering, setRendering] = useState(false), [progress, setProgress] = useState(0), [samples, setSamples] = useState(128), [width, setWidth] = useState(1920), [fov, setFov] = useState(50), [busy, setBusy] = useState(false), [ready, setReady] = useState(false), [showroom, setShowroom] = useState(false), [cameraName, setCameraName] = useState("");
+  const [rendering, setRendering] = useState(false), [progress, setProgress] = useState(0), [samples, setSamples] = useState(256), [width, setWidth] = useState(1920), [fov, setFov] = useState(50), [busy, setBusy] = useState(false), [ready, setReady] = useState(false), [showroom, setShowroom] = useState(false), [cameraName, setCameraName] = useState("");
   const api = useRef<ViewportApi | null>(null), container = useRef<HTMLDivElement>(null);
   const [renderError, setRenderError] = useState(""), [category, setCategory] = useState<DecorCategory>("Plants");
   const [draft, setDraft] = useState<Scene | null>(null), pending = useRef<Scene | null>(null);
@@ -88,8 +88,8 @@ export function RoomStudio(props: Props) {
   }
   const selectedDecor = scene.decor.find((d) => props.selected.includes(d.id));
   const editDecor = (patch: Partial<Decor>) => { if (selectedDecor) onChange({ ...scene, decor: scene.decor.map((d) => d.id === selectedDecor.id ? { ...d, ...patch } : d) }); };
-  return <div ref={container} className={showroom ? "fixed inset-0 z-50 bg-background" : "min-w-0"}>
-    <div className="flex flex-wrap items-center gap-2 border-b border-border bg-background px-3 py-2">
+  return <div ref={container} className={showroom ? "fixed inset-0 z-50 bg-background" : "flex h-full min-h-0 min-w-0 flex-col"}>
+    <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-background px-3 py-1">
       <span className="mr-auto text-sm font-medium">{room.name} <span className="text-muted-foreground">/ {rendering ? `Render · ${progress}/${samples} samples` : "Live 3D"}</span></span>
       <div className="flex gap-1">{([["3d", "3D"], ["top", "Top"], ["front", "Front"]] as const).map(([v, label]) => <Button key={v} size="sm" variant="outline" disabled={rendering} onClick={() => api.current?.view(v)}>{label}</Button>)}</div>
       {!readonly && !rendering && <Button size="sm" variant="outline" title="Detect countertop surfaces" onClick={() => props.onCountertop("auto")}><ScanLine />Countertop</Button>}
@@ -103,22 +103,22 @@ export function RoomStudio(props: Props) {
       <Button size="icon" variant="ghost" title="Download current image" aria-label="Download current image" disabled={!ready || busy} onClick={() => void capture(false)}><Download /></Button>
       <Button size="icon" variant="ghost" title="Showroom" aria-label="Showroom" onClick={() => { if (showroom) { setShowroom(false); if (document.fullscreenElement) void document.exitFullscreen(); } else { setShowroom(true); void container.current?.requestFullscreen().catch(() => undefined); } }}>{showroom ? <X /> : <Expand />}</Button>
     </div>
-    <div className={showroom ? "h-[calc(100dvh-54px)]" : "grid min-w-0 lg:grid-cols-[minmax(0,1fr)_270px]"}>
-      <div className={showroom ? "relative h-full" : "relative h-[600px] min-w-0 lg:h-[calc(100dvh-340px)] lg:min-h-[500px]"} {...(ready ? { "data-scene-ready": "true" } : {})} onDragOver={(e) => e.preventDefault()} onDrop={(e) => {
+    <div className={showroom ? "h-[calc(100dvh-46px)]" : "flex min-h-0 min-w-0 flex-1 flex-col lg:flex-row"}>
+      <div className={showroom ? "relative h-full" : "relative min-h-[380px] min-w-0 flex-1"} {...(ready ? { "data-scene-ready": "true" } : {})} onDragOver={(e) => e.preventDefault()} onDrop={(e) => {
         e.preventDefault(); if (readonly || rendering) return;
         const p = api.current?.floorPoint(e.clientX, e.clientY); if (!p) return;
         const id = e.dataTransfer.getData("application/kitchenflow-item"), kind = e.dataTransfer.getData("application/kitchenflow-decor");
         if (id) props.onDropItem(id, p); else if (kind) addDecor(kind, p);
       }}>
-        {palette.sky && <Canvas shadows dpr={[1, 1.5]} gl={{ antialias: true, preserveDrawingBuffer: true, toneMapping: ACESFilmicToneMapping }} camera={{ position: [target[0] + Math.max(3, b.width / 1300), 3.8, target[2] + Math.max(4, b.height / 1000)], fov, near: 0.05, far: 100 }} onPointerMissed={() => props.onSelect("")}>
+        {palette.sky && <div className="absolute inset-0"><Canvas shadows dpr={[1, 1.5]} gl={{ antialias: true, preserveDrawingBuffer: true, toneMapping: ACESFilmicToneMapping }} camera={{ position: [target[0] + Math.max(3, b.width / 1300), 3.8, target[2] + Math.max(4, b.height / 1000)], fov, near: 0.05, far: 100 }} onPointerMissed={() => props.onSelect("")}>
           <RoomScene {...props} scene={draft ?? scene} selected={rendering ? [] : props.selected} urls={urls} palette={{ ...palette, light: temperatureColor(appearance.kelvin) }} editable={!readonly && !rendering} onDraft={(next) => { pending.current = next; setDraft(next); }} onCommit={() => { const next = pending.current; pending.current = null; setDraft(null); if (next) onChange(next); }} />
           <RenderViewport target={target} rendering={rendering} samples={samples} width={width} fov={fov} onApi={onApi} onProgress={setProgress} onError={onError} onReady={onReady} />
-        </Canvas>}
+        </Canvas></div>}
         {!ready && <div className="absolute inset-0 flex items-center justify-center bg-card text-muted-foreground"><Loader2 className="mr-2 animate-spin" />Loading room…</div>}
         {rendering && <div className="absolute bottom-4 left-4 right-4 flex items-center gap-3 rounded-md border border-border bg-background p-3"><div className="h-1.5 flex-1 overflow-hidden rounded bg-muted"><div className="h-full bg-accent" style={{ width: `${Math.min(100, progress / samples * 100)}%` }} /></div><span className="text-xs tabular-nums">{progress}/{samples}</span><Button size="sm" variant="outline" onClick={() => setRendering(false)}><Pause />Live view</Button></div>}
       </div>
-      {!showroom && <aside className="border-t border-border bg-background p-3 lg:max-h-[calc(100dvh-290px)] lg:overflow-y-auto lg:border-l lg:border-t-0">
-        <Tabs defaultValue="build"><TabsList className="w-full"><TabsTrigger value="build">Build</TabsTrigger><TabsTrigger value="room">Style</TabsTrigger><TabsTrigger value="decor">Decor</TabsTrigger><TabsTrigger value="render">Render</TabsTrigger></TabsList>
+      {!showroom && props.panel && <aside className="order-first max-h-[45dvh] w-full shrink-0 overflow-y-auto border-b border-border bg-background p-3 lg:max-h-none lg:w-[300px] lg:border-b-0 lg:border-r">
+        <Tabs value={props.panel}>
           <TabsContent value="build" className="space-y-3">
             <p className="text-xs text-muted-foreground">Drag a cabinet from the library into the room. Drag it to move; it turns its back to the wall and locks against its neighbours. Pull the dots to resize.</p>
             <div className="space-y-2 border-t border-border pt-3">
@@ -143,7 +143,8 @@ export function RoomStudio(props: Props) {
           <TabsContent value="room" className="space-y-4">
             <ColorField label="Wall colour" value={appearance.wallColor} disabled={readonly || rendering} onChange={(wallColor) => patchAppearance({ wallColor })} />
             <ColorField label="Floor colour" value={appearance.floorColor} disabled={readonly || rendering} onChange={(floorColor) => patchAppearance({ floorColor })} />
-            <Choice label="Floor finish" value={appearance.floor} values={["wood", "tile"]} disabled={readonly || rendering} onChange={(v) => patchAppearance({ floor: v === "tile" ? "tile" : "wood" })} />
+            <Choice label="Wall finish" value={appearance.wall} values={["paint", "plaster", "brick", "concrete"]} disabled={readonly || rendering} onChange={(v) => patchAppearance({ wall: appearanceSchema.shape.wall.parse(v) })} />
+            <Choice label="Floor finish" value={appearance.floor} values={["wood", "tile", "marble", "concrete"]} disabled={readonly || rendering} onChange={(v) => patchAppearance({ floor: appearanceSchema.shape.floor.parse(v) })} />
             <Choice label="Lighting" value={appearance.lighting} values={["day", "evening", "studio"]} disabled={readonly || rendering} onChange={(v) => patchAppearance({ lighting: v === "evening" ? "evening" : v === "studio" ? "studio" : "day" })} />
             <Range label="Brightness" value={appearance.intensity} min={0.2} max={5} step={0.1} disabled={readonly || rendering} onChange={(intensity) => patchAppearance({ intensity })} />
             <Range label="Light temperature (K)" value={appearance.kelvin} min={2200} max={6500} step={100} disabled={readonly || rendering} onChange={(kelvin) => patchAppearance({ kelvin })} />
@@ -163,7 +164,7 @@ export function RoomStudio(props: Props) {
           </TabsContent>
           <TabsContent value="render" className="space-y-3">
             <Choice label="Image width" value={String(width)} values={["1280", "1920", "3840"]} disabled={rendering} onChange={(v) => setWidth(Number(v))} />
-            <Choice label="Samples" value={String(samples)} values={["32", "128", "256", "512"]} disabled={rendering} onChange={(v) => setSamples(Number(v))} />
+            <Choice label="Samples" value={String(samples)} values={["64", "256", "512", "1024"]} disabled={rendering} onChange={(v) => setSamples(Number(v))} />
             <Button className="w-full" size="sm" disabled={!ready} onClick={() => { setRenderError(""); setProgress(0); setRendering(!rendering); }}>{rendering ? <Pause /> : <Play />}{rendering ? "Stop rendering" : "Path-traced render"}</Button>
             {renderError && <p role="alert" className="text-xs text-destructive">{renderError}</p>}
             <Button variant="outline" className="w-full" size="sm" disabled={!ready || readonly || busy} onClick={() => void capture(true)}>{busy ? <Loader2 className="animate-spin" /> : <Image />}Save to gallery</Button>
