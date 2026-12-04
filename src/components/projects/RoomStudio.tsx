@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Tabs, TabsContent } from "@/components/ui/tabs";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { supabase } from "@/integrations/supabase/client";
 import { uploadProjectFile } from "@/lib/projects";
@@ -17,11 +17,12 @@ import { DECOR, DECOR_CATEGORIES, decorEntry, type DecorCategory } from "@/lib/p
 import { RoomScene, type SurfacePalette } from "./RoomScene";
 import { RenderViewport, type ViewportApi } from "./RenderViewport";
 
-type Props = { scene: Scene; room: Room; materials: Material[]; projectId: string; orgId: string; selected: string[]; readonly: boolean; onChange: (scene: Scene) => void; onSelect: (id: string, add?: boolean) => void; onDropItem: (id: string, p: { x: number; y: number }) => void; onCountertop: (mode: "auto" | "piece") => void; onRotate: (deg: number) => void; onDuplicate: () => void; onRemove: () => void; panel: "build" | "room" | "decor" | "render" | null };
+type Props = { scene: Scene; room: Room; materials: Material[]; projectId: string; orgId: string; selected: string[]; readonly: boolean; onChange: (scene: Scene) => void; onSelect: (id: string, add?: boolean) => void; onDropItem: (id: string, p: { x: number; y: number }) => void; onCountertop: (mode: "auto" | "piece") => void; onRotate: (deg: number) => void; onDuplicate: () => void; onRemove: () => void; panel?: "build" | "room" | "decor" | "render" | null };
 export function RoomStudio(props: Props) {
   const { scene, room, readonly, onChange } = props;
   const [urls, setUrls] = useState<Record<string, string>>({}), [renderUrls, setRenderUrls] = useState<Record<string, string>>({});
   const [rendering, setRendering] = useState(false), [progress, setProgress] = useState(0), [samples, setSamples] = useState(256), [width, setWidth] = useState(1920), [fov, setFov] = useState(50), [busy, setBusy] = useState(false), [ready, setReady] = useState(false), [showroom, setShowroom] = useState(false), [cameraName, setCameraName] = useState("");
+  const [tab, setTab] = useState("build"); const panel = props.panel === undefined ? tab : props.panel;
   const api = useRef<ViewportApi | null>(null), container = useRef<HTMLDivElement>(null);
   const [renderError, setRenderError] = useState(""), [category, setCategory] = useState<DecorCategory>("Plants");
   const [draft, setDraft] = useState<Scene | null>(null), pending = useRef<Scene | null>(null);
@@ -104,7 +105,7 @@ export function RoomStudio(props: Props) {
       <Button size="icon" variant="ghost" title="Showroom" aria-label="Showroom" onClick={() => { if (showroom) { setShowroom(false); if (document.fullscreenElement) void document.exitFullscreen(); } else { setShowroom(true); void container.current?.requestFullscreen().catch(() => undefined); } }}>{showroom ? <X /> : <Expand />}</Button>
     </div>
     <div className={showroom ? "h-[calc(100dvh-46px)]" : "flex min-h-0 min-w-0 flex-1 flex-col lg:flex-row"}>
-      <div className={showroom ? "relative h-full" : "relative min-h-[380px] min-w-0 flex-1"} {...(ready ? { "data-scene-ready": "true" } : {})} onDragOver={(e) => e.preventDefault()} onDrop={(e) => {
+      <div className={showroom ? "relative h-full" : "relative min-h-[600px] min-w-0 flex-1 lg:min-h-[calc(100dvh-300px)]"} {...(ready ? { "data-scene-ready": "true" } : {})} onDragOver={(e) => e.preventDefault()} onDrop={(e) => {
         e.preventDefault(); if (readonly || rendering) return;
         const p = api.current?.floorPoint(e.clientX, e.clientY); if (!p) return;
         const id = e.dataTransfer.getData("application/kitchenflow-item"), kind = e.dataTransfer.getData("application/kitchenflow-decor");
@@ -117,8 +118,8 @@ export function RoomStudio(props: Props) {
         {!ready && <div className="absolute inset-0 flex items-center justify-center bg-card text-muted-foreground"><Loader2 className="mr-2 animate-spin" />Loading room…</div>}
         {rendering && <div className="absolute bottom-4 left-4 right-4 flex items-center gap-3 rounded-md border border-border bg-background p-3"><div className="h-1.5 flex-1 overflow-hidden rounded bg-muted"><div className="h-full bg-accent" style={{ width: `${Math.min(100, progress / samples * 100)}%` }} /></div><span className="text-xs tabular-nums">{progress}/{samples}</span><Button size="sm" variant="outline" onClick={() => setRendering(false)}><Pause />Live view</Button></div>}
       </div>
-      {!showroom && props.panel && <aside className="order-first max-h-[45dvh] w-full shrink-0 overflow-y-auto border-b border-border bg-background p-3 lg:max-h-none lg:w-[300px] lg:border-b-0 lg:border-r">
-        <Tabs value={props.panel}>
+      {!showroom && panel && <aside className="order-first max-h-[45dvh] w-full shrink-0 overflow-y-auto border-b border-border bg-background p-3 lg:max-h-none lg:w-[300px] lg:border-b-0 lg:border-r">
+        <Tabs value={panel} onValueChange={setTab}>{props.panel === undefined && <TabsList className="w-full"><TabsTrigger value="build">Build</TabsTrigger><TabsTrigger value="room">Style</TabsTrigger><TabsTrigger value="decor">Decor</TabsTrigger><TabsTrigger value="render">Render</TabsTrigger></TabsList>}
           <TabsContent value="build" className="space-y-3">
             <p className="text-xs text-muted-foreground">Drag a cabinet from the library into the room. Drag it to move; it turns its back to the wall and locks against its neighbours. Pull the dots to resize.</p>
             <div className="space-y-2 border-t border-border pt-3">

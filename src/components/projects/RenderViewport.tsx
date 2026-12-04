@@ -71,7 +71,7 @@ export function RenderViewport({ target, rendering, samples, width, fov, onApi, 
       });
       const pt = new WebGLPathTracer(gl); pt.bounces = 5; pt.filterGlossyFactor = 0.6; pt.renderDelay = 0; pt.fadeDuration = 0; pt.minSamples = 1; pt.tiles.set(2, 2); pt.textureSize.set(1024, 1024);
       const { DenoiseMaterial } = await import("three-gpu-pathtracer");
-      const quad = new FullScreenQuad(new DenoiseMaterial({ map: null, blending: CustomBlending, premultipliedAlpha: gl.getContextAttributes()?.premultipliedAlpha ?? true }));
+      const quad = new FullScreenQuad(new DenoiseMaterial({ blending: CustomBlending, premultipliedAlpha: gl.getContextAttributes()?.premultipliedAlpha ?? true }));
       denoise = quad;
       pt.renderToCanvasCallback = (target, renderer, source) => {
         const m = quad.material as InstanceType<typeof DenoiseMaterial> & { sigma: number; threshold: number; kSigma: number; map: unknown; opacity: number };
