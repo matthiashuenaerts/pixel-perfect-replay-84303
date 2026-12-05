@@ -182,7 +182,7 @@ export default function PlanCanvas(props: Props) {
   return (
     <div
       ref={container}
-      className="relative h-full min-h-[620px] min-w-0 lg:min-h-[calc(100dvh-220px)] touch-none overflow-hidden bg-card"
+      className="relative h-full min-h-0 min-w-0 flex-1 touch-none overflow-hidden bg-card"
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => {
         e.preventDefault();

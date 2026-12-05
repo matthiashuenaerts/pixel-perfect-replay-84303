@@ -24,6 +24,10 @@ import {
   Settings2,
   RefreshCw,
   Image as ImageIcon,
+  Box,
+  PanelTop,
+  PanelRight,
+  ScanLine,
 } from "lucide-react";
 import Decimal from "decimal.js";
 import { toast } from "sonner";
@@ -39,7 +43,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   DropdownMenu,
@@ -99,7 +102,9 @@ export function ProjectEditor({ project }: { project: Project }) {
     [roomId, setRoomId] = useState(initial.rooms[0]?.id ?? ""),
     [selected, setSelected] = useState<string[]>([]),
     [tool, setTool] = useState<Tool>("select"),
-    [view, setView] = useState("plan"),
+    [view, setView] = useState("3d"),
+    [tab, setTab] = useState<WorkTab>("library"),
+    [propsOpen, setPropsOpen] = useState(true),
     [grid, setGrid] = useState(true),
     [snap, setSnap] = useState(true),
     [dims, setDims] = useState(true),
@@ -560,171 +565,7 @@ export function ProjectEditor({ project }: { project: Project }) {
     }
   }
   const runNames = [...new Set(activeItems.map((i) => i.run).filter(Boolean))];
-  return (
-    <div className="min-w-0">
-      <header className="mb-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-3">
-          <Button asChild variant="ghost" size="icon" aria-label="Back to projects">
-            <Link
-              to="/projects"
-              onClick={(e) => {
-                if (
-                  dirty &&
-                  !window.confirm("Leave without waiting for your latest changes to save?")
-                )
-                  e.preventDefault();
-              }}
-            >
-              <ArrowLeft />
-            </Link>
-          </Button>
-          <div className="min-w-0">
-            <h1 className="truncate text-2xl">{project.name}</h1>
-            <span className="text-xs text-muted-foreground">
-              {project.address || "No site address"} · revision {version}
-            </span>
-          </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-1">
-          <span
-            className={
-              saveError ? "max-w-60 text-xs text-destructive" : "text-xs text-muted-foreground"
-            }
-          >
-            {saveError ? "Not saved" : saving ? "Saving…" : dirty ? "Unsaved changes" : "Saved"}
-          </span>
-          <Button
-            variant="ghost"
-            size="icon"
-            title="Revision history"
-            aria-label="Revision history"
-            onClick={() => setHistoryOpen(true)}
-          >
-            <History />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            title="Project details"
-            aria-label="Project details"
-            onClick={() => setDetailsOpen(true)}
-          >
-            <Settings2 />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            title="Download project plan"
-            aria-label="Download project plan"
-            onClick={() =>
-              download(
-                `${project.name}-plan.json`,
-                JSON.stringify(scene, null, 2),
-                "application/json",
-              )
-            }
-          >
-            <Download />
-          </Button>
-          {manage && (
-            <Button size="sm" disabled={saving || !dirty} onClick={() => void save()}>
-              {saving ? <Loader2 className="animate-spin" /> : <Save />}Save
-            </Button>
-          )}
-        </div>
-      </header>
-      {saveError && (
-        <div className="mb-3 flex flex-wrap items-center gap-3 border border-destructive/30 bg-destructive/10 p-3 text-sm">
-          <p className="flex-1 text-destructive">{saveError}</p>
-          <Button variant="outline" size="sm" onClick={() => void save()}>
-            Retry
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              if (window.confirm("Reload the saved plan? Your unsaved changes will be lost."))
-                window.location.reload();
-            }}
-          >
-            Reload saved plan
-          </Button>
-        </div>
-      )}
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-        <Select
-          value={room.id}
-          onValueChange={(v) => {
-            setRoomId(v);
-            setSelected([]);
-          }}
-        >
-          <SelectTrigger className="w-44" aria-label="Room">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {scene.rooms.map((r) => (
-              <SelectItem key={r.id} value={r.id}>
-                {r.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        {manage && (
-          <Button
-            variant="ghost"
-            size="icon"
-            title="Add room"
-            aria-label="Add room"
-            onClick={() => {
-              const r = rectangleRoom(`Room ${scene.rooms.length + 1}`);
-              commit({ ...scene, rooms: [...scene.rooms, r] });
-              setRoomId(r.id);
-              setSelected([]);
-            }}
-          >
-            <Plus />
-          </Button>
-        )}
-        <Tabs value={view} onValueChange={setView}>
-          <TabsList>
-            <TabsTrigger value="plan">Floor plan</TabsTrigger>
-            <TabsTrigger value="elevation">Elevation</TabsTrigger>
-            <TabsTrigger value="3d">3D & render</TabsTrigger>
-          </TabsList>
-        </Tabs>
-        <div className="ml-auto flex gap-1">
-          <Icon label="Undo" icon={Undo2} disabled={!manage || !undo.length} onClick={doUndo} />
-          <Icon label="Redo" icon={Redo2} disabled={!manage || !redo.length} onClick={doRedo} />
-          <Icon
-            label="Duplicate selection"
-            icon={Copy}
-            disabled={!manage || !selected.length}
-            onClick={duplicateSelection}
-          />
-          <Icon
-            label="Rotate selection"
-            icon={RotateCw}
-            disabled={!manage || !selected.length}
-            onClick={() => rotateSelection(90)}
-          />
-          <Icon
-            label="Delete selection"
-            icon={Trash2}
-            disabled={!manage || !selected.length}
-            onClick={remove}
-          />
-        </div>
-      </div>
-      <div className={view === "3d" ? "grid min-w-0 gap-0 border border-border xl:grid-cols-[210px_minmax(0,1fr)]" : "grid min-w-0 gap-0 border border-border xl:grid-cols-[210px_minmax(0,1fr)_260px]"}>
-        <aside className="border-b border-border bg-background p-3 xl:border-r xl:border-b-0">
-          <Tabs defaultValue="library">
-            <TabsList className="w-full">
-              <TabsTrigger value="library">Library</TabsTrigger>
-              <TabsTrigger value="room">Room</TabsTrigger>
-              <TabsTrigger value="models">Models</TabsTrigger>
-            </TabsList>
-            <TabsContent value="library">
+  const libraryPanel = (<>
               <div className="relative mb-2">
                 <Search className="absolute left-2 top-3 size-3.5 text-muted-foreground" />
                 <Input
@@ -790,8 +631,8 @@ export function ProjectEditor({ project }: { project: Project }) {
                   <p className="text-xs text-destructive">{library.error.message}</p>
                 )}
               </div>
-            </TabsContent>
-            <TabsContent value="room" className="space-y-4">
+  </>);
+  const roomPanel = (<div className="space-y-4">
               <Field label="Room name">
                 <Input
                   disabled={!manage}
@@ -884,12 +725,8 @@ export function ProjectEditor({ project }: { project: Project }) {
                   Delete room
                 </Button>
               )}
-            </TabsContent>
-            <TabsContent value="models"><FinishModels scene={scene} materials={materials.data ?? []} selected={selected} readonly={!manage} onChange={commit} /></TabsContent>
-          </Tabs>
-        </aside>
-        <main className="min-w-0 bg-card">
-          <div className={view === "3d" ? "hidden" : "flex flex-wrap items-center gap-1 border-b border-border p-2"}>
+  </div>);
+  const planTools = (<>
             <Icon
               label="Select"
               icon={MousePointer2}
@@ -938,9 +775,10 @@ export function ProjectEditor({ project }: { project: Project }) {
                 ))}
               </DropdownMenuContent>
             </DropdownMenu>
-          </div>
+  </>);
+  const viewport = (<>
           {view === "plan" ? (
-            <Suspense fallback={<Skeleton className="h-[620px] w-full" />}>
+            <Suspense fallback={<Skeleton className="h-full w-full" />}>
               <PlanCanvas
                 room={room}
                 items={scene.items}
@@ -975,7 +813,7 @@ export function ProjectEditor({ project }: { project: Project }) {
               />
             </Suspense>
           ) : view === "3d" ? (
-            <Suspense fallback={<Skeleton className="h-[620px] w-full" />}><RoomStudio scene={scene} room={room} materials={materials.data ?? []} selected={selected} readonly={!manage} orgId={project.organization_id} projectId={project.id} onChange={commit} onSelect={select} onDropItem={addLibrary} onCountertop={worktops} onRotate={rotateSelection} onDuplicate={duplicateSelection} onRemove={remove} /></Suspense>
+            <Suspense fallback={<Skeleton className="h-full w-full" />}><RoomStudio scene={scene} room={room} materials={materials.data ?? []} selected={selected} readonly={!manage} orgId={project.organization_id} projectId={project.id} onChange={commit} onSelect={select} onDropItem={addLibrary} onCountertop={worktops} onRotate={rotateSelection} onDuplicate={duplicateSelection} onRemove={remove} panel={STUDIO_PANEL[tab] ?? null} /></Suspense>
           ) : (
             <WallElevation
               room={room}
@@ -984,8 +822,8 @@ export function ProjectEditor({ project }: { project: Project }) {
               onSelect={(id) => select(id)}
             />
           )}
-        </main>
-        <aside className={view === "3d" ? "hidden" : "space-y-4 border-t border-border bg-background p-4 xl:max-h-[calc(100dvh-220px)] xl:overflow-y-auto xl:border-t-0 xl:border-l"}>
+  </>);
+  const properties = (<>
           <h2 className="text-lg">
             {selected.length > 1
               ? `${selected.length} selected`
@@ -1368,8 +1206,210 @@ export function ProjectEditor({ project }: { project: Project }) {
               </Button>
             </div>
           )}
-        </aside>
+  </>);
+  const openTab = (next: WorkTab) => {
+    setTab(next);
+    if (next === "room") setView("plan");
+    else if (STUDIO_PANEL[next]) setView("3d");
+  };
+  const box = bounds(room);
+  const editTools = (
+    <RibbonGroup label="Edit">
+      <RibbonButton label="Undo" icon={Undo2} disabled={!manage || !undo.length} onClick={doUndo} />
+      <RibbonButton label="Redo" icon={Redo2} disabled={!manage || !redo.length} onClick={doRedo} />
+      <RibbonButton label="Copy" icon={Copy} disabled={!manage || !selected.length} onClick={duplicateSelection} />
+      <RibbonButton label="Turn" icon={RotateCw} disabled={!manage || !selected.length} onClick={() => rotateSelection(90)} />
+      <RibbonButton label="Delete" icon={Trash2} disabled={!manage || !selected.length} onClick={remove} />
+    </RibbonGroup>
+  );
+  const leftPanel =
+    tab === "project" ? (
+      <div className="space-y-3 text-sm">
+        <div>
+          <p className="font-medium">{project.name}</p>
+          <p className="text-xs text-muted-foreground">{project.address || "No site address"}</p>
+          <p className="text-xs capitalize text-muted-foreground">Status: {project.status} · revision {version}</p>
+        </div>
+        <div className="border-t border-border pt-3">
+          <h3 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Rooms</h3>
+          {scene.rooms.map((r) => (
+            <button
+              key={r.id}
+              type="button"
+              className={`flex w-full items-center justify-between px-2 py-1.5 text-left text-sm hover:bg-muted ${r.id === room.id ? "bg-muted font-medium" : ""}`}
+              onClick={() => { setRoomId(r.id); setSelected([]); }}
+            >
+              <span className="truncate">{r.name}</span>
+              <span className="text-xs text-muted-foreground">{scene.items.filter((i) => i.roomId === r.id).length}</span>
+            </button>
+          ))}
+        </div>
       </div>
+    ) : tab === "room" ? roomPanel
+    : tab === "library" ? libraryPanel
+    : tab === "models" ? <FinishModels scene={scene} materials={materials.data ?? []} selected={selected} readonly={!manage} onChange={commit} />
+    : tab === "calc" ? (
+      <div className="space-y-2 text-sm">
+        <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Items in {room.name}</h3>
+        {activeItems.length === 0 && <p className="text-xs text-muted-foreground">No cabinets placed yet.</p>}
+        {activeItems.map((i) => {
+          const e = estimates.find((x) => x.item.id === i.id);
+          return (
+            <button key={i.id} type="button" onClick={() => select(i.id)} className={`grid w-full grid-cols-[minmax(0,1fr)_auto] gap-2 px-2 py-1 text-left text-xs hover:bg-muted ${selected.includes(i.id) ? "bg-muted" : ""}`}>
+              <span className="truncate">{i.quantity > 1 ? `${i.quantity}× ` : ""}{i.snapshot.name} <span className="text-muted-foreground">{i.w}×{i.h}×{i.d}</span></span>
+              {e && <span className="tabular-nums">{e.result.sales.toFixed(2)}</span>}
+            </button>
+          );
+        })}
+        {costs && <p className="border-t border-border pt-2 text-right text-sm font-medium tabular-nums">{org.currency} {total.toFixed(2)}</p>}
+      </div>
+    ) : view !== "3d" ? (
+      <p className="text-xs text-muted-foreground">These tools work in the 3D view. Choose 3D in the View group on the right of the toolbar.</p>
+    ) : null;
+  return (
+    <div className="fixed inset-0 z-40 flex flex-col bg-background text-sm">
+      <header className="flex h-10 shrink-0 items-center gap-2 border-b border-border bg-primary px-2 text-primary-foreground">
+        <Button asChild variant="ghost" size="icon" className="size-7 text-primary-foreground hover:bg-primary-foreground/15 hover:text-primary-foreground" aria-label="Back to projects">
+          <Link
+            to="/projects"
+            onClick={(e) => {
+              if (dirty && !window.confirm("Leave without waiting for your latest changes to save?")) e.preventDefault();
+            }}
+          >
+            <ArrowLeft />
+          </Link>
+        </Button>
+        <h1 className="min-w-0 truncate text-sm font-medium">{project.name}</h1>
+        <span className="hidden truncate text-xs opacity-70 md:inline">{project.address || "No site address"} · revision {version}</span>
+        <div className="ml-auto flex shrink-0 items-center gap-2">
+          <Select value={room.id} onValueChange={(v) => { setRoomId(v); setSelected([]); }}>
+            <SelectTrigger className="h-7 w-36 border-primary-foreground/30 bg-transparent text-xs" aria-label="Room">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {scene.rooms.map((r) => (
+                <SelectItem key={r.id} value={r.id}>{r.name}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <span className="text-xs opacity-80">
+            {saveError ? "Not saved" : saving ? "Saving…" : dirty ? "Unsaved changes" : "Saved"}
+          </span>
+          {manage && (
+            <Button size="sm" variant="secondary" className="h-7" disabled={saving || !dirty} onClick={() => void save()}>
+              {saving ? <Loader2 className="animate-spin" /> : <Save />}Save
+            </Button>
+          )}
+        </div>
+      </header>
+      <nav className="flex shrink-0 items-end gap-0 overflow-x-auto border-b border-border bg-muted px-2 pt-1" aria-label="Workspace tools">
+        {WORK_TABS.map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            aria-pressed={tab === id}
+            onClick={() => openTab(id)}
+            className={`shrink-0 border border-b-0 px-4 py-1.5 text-xs font-medium ${tab === id ? "border-border bg-background text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
+          >
+            {label}
+          </button>
+        ))}
+      </nav>
+      <div className="flex shrink-0 items-stretch gap-0 overflow-x-auto border-b border-border bg-background px-2">
+        {tab === "project" && (
+          <RibbonGroup label="File">
+            <RibbonButton label="Save" icon={Save} disabled={!manage || saving || !dirty} onClick={() => void save()} />
+            <RibbonButton label="History" icon={History} onClick={() => setHistoryOpen(true)} />
+            <RibbonButton label="Details" icon={Settings2} onClick={() => setDetailsOpen(true)} />
+            <RibbonButton label="Export" icon={Download} onClick={() => download(`${project.name}-plan.json`, JSON.stringify(scene, null, 2), "application/json")} />
+            <RibbonButton
+              label="Add room"
+              icon={Plus}
+              disabled={!manage}
+              onClick={() => {
+                const r = rectangleRoom(`Room ${scene.rooms.length + 1}`);
+                commit({ ...scene, rooms: [...scene.rooms, r] });
+                setRoomId(r.id);
+                setSelected([]);
+              }}
+            />
+          </RibbonGroup>
+        )}
+        {tab === "room" && <RibbonGroup label="Draw">{planTools}</RibbonGroup>}
+        {tab === "library" && manage && (
+          <RibbonGroup label="Layout">
+            <Select value={layout} onValueChange={setLayout}>
+              <SelectTrigger className="h-8 w-24 text-xs" aria-label="Layout shape"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {["I", "L", "U", "galley", "island"].map((l) => (
+                  <SelectItem key={l} value={l}>{l}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <RibbonButton label="Place layout" icon={LayoutTemplate} onClick={template} />
+          </RibbonGroup>
+        )}
+        {(tab === "build" || tab === "library") && (
+          <RibbonGroup label="Countertop">
+            <RibbonButton label="Detect" icon={ScanLine} disabled={!manage} onClick={() => worktops("auto")} />
+            <RibbonButton label="Add piece" icon={Plus} disabled={!manage} onClick={() => worktops("piece")} />
+          </RibbonGroup>
+        )}
+        {tab === "calc" && costs && (
+          <RibbonGroup label="Estimate">
+            <div className="px-2 text-right">
+              <p className="text-base font-medium tabular-nums">{org.currency} {total.toFixed(2)}</p>
+              <p className="text-[10px] text-muted-foreground">Excluding VAT</p>
+            </div>
+          </RibbonGroup>
+        )}
+        {editTools}
+        <div className="ml-auto flex">
+          <RibbonGroup label="View">
+            {([["3d", "3D", Box], ["plan", "Plan", Ruler], ["elevation", "Elevation", PanelTop]] as const).map(([id, label, icon]) => (
+              <RibbonButton key={id} label={label} icon={icon} active={view === id} onClick={() => setView(id)} />
+            ))}
+            <RibbonButton label="Properties" icon={PanelRight} active={propsOpen} onClick={() => setPropsOpen((v) => !v)} />
+          </RibbonGroup>
+        </div>
+      </div>
+      {saveError && (
+        <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-destructive/30 bg-destructive/10 px-3 py-2 text-sm">
+          <p className="flex-1 text-destructive">{saveError}</p>
+          <Button variant="outline" size="sm" onClick={() => void save()}>Retry</Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              if (window.confirm("Reload the saved plan? Your unsaved changes will be lost.")) window.location.reload();
+            }}
+          >
+            Reload saved plan
+          </Button>
+        </div>
+      )}
+      <div className="flex min-h-0 flex-1">
+        {leftPanel && (
+          <aside className="w-64 shrink-0 overflow-y-auto border-r border-border bg-background p-3" aria-label="Tool panel">
+            {leftPanel}
+          </aside>
+        )}
+        <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto bg-card">{viewport}</main>
+        {propsOpen && (
+          <aside className="hidden w-64 shrink-0 space-y-4 overflow-y-auto border-l border-border bg-background p-3 lg:block" aria-label="Properties">
+            {properties}
+          </aside>
+        )}
+      </div>
+      <footer className="flex h-6 shrink-0 items-center gap-4 overflow-hidden whitespace-nowrap border-t border-border bg-muted px-3 text-[11px] text-muted-foreground">
+        <span>{room.name}</span>
+        <span>{Math.round(box.width)} × {Math.round(box.height)} × {room.height} mm</span>
+        <span>{activeItems.length} cabinets</span>
+        <span>{selected.length ? `${selected.length} selected` : "Nothing selected"}</span>
+        {collisions.size > 0 && <span className="text-destructive">{collisions.size} overlapping</span>}
+        <span className="ml-auto">Snap {snap ? "on" : "off"} · mm</span>
+        {costs && <span className="tabular-nums">{org.currency} {total.toFixed(2)} excl. VAT</span>}
+      </footer>
       <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
         <DialogContent>
           <DialogHeader>
@@ -1408,6 +1448,34 @@ export function ProjectEditor({ project }: { project: Project }) {
         <ProjectDetails project={project} manage={manage} onClose={() => setDetailsOpen(false)} />
       )}
     </div>
+  );
+}
+type WorkTab = "project" | "room" | "library" | "models" | "build" | "styles" | "decor" | "render" | "calc";
+const WORK_TABS: [WorkTab, string][] = [
+  ["project", "Project"], ["room", "Room"], ["library", "Library"], ["models", "Models"], ["build", "Build"],
+  ["styles", "Styles"], ["decor", "Decor"], ["render", "Render"], ["calc", "Calculation"],
+];
+const STUDIO_PANEL: Partial<Record<WorkTab, "build" | "room" | "decor" | "render">> = { build: "build", styles: "room", decor: "decor", render: "render" };
+function RibbonGroup({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex shrink-0 flex-col border-r border-border px-2 pb-0.5 pt-1.5">
+      <div className="flex flex-1 items-center gap-1">{children}</div>
+      <span className="text-center text-[10px] uppercase tracking-wide text-muted-foreground">{label}</span>
+    </div>
+  );
+}
+function RibbonButton({ label, icon: Glyph, onClick, disabled = false, active = false }: { label: string; icon: typeof Plus; onClick: () => void; disabled?: boolean; active?: boolean }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      aria-pressed={active}
+      className={`flex min-w-12 flex-col items-center gap-0.5 rounded-sm px-1.5 py-1 text-[11px] leading-tight hover:bg-muted disabled:pointer-events-none disabled:opacity-40 ${active ? "bg-secondary text-secondary-foreground" : ""}`}
+    >
+      <Glyph className="size-4" />
+      {label}
+    </button>
   );
 }
 function Icon({

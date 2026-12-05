@@ -8,6 +8,7 @@
 - [ ] Phase 5: 3D view, materials, lighting, design rules, variants.
 - [ ] Phase 6: path-traced renders, cameras, gallery, showroom, share link.
 - [x] Building in 3D: drag/drop from library, wall and neighbour snapping, resize dots, rotate/duplicate/delete bar, view buttons, countertop detection (L/U) and edge extending, 37 decor items with pictures, handle types, ceiling and spots.
-- [ ] Check in the signed-in app: path-traced render completes, 3D dragging and countertop buttons behave as intended (not browser-tested, on user request).
+- [x] Full-screen drawing workspace: title bar, tool tabs (Project, Room, Library, Models, Build, Styles, Decor, Render, Calculation), ribbon, tool panel, properties panel, status bar; opens in 3D.
+- [ ] Check in the signed-in app: workspace layout, path-traced render without white dots, 3D dragging and countertop buttons (not browser-tested, on user request).
 - [ ] Contact/invitation emails — waits on email provider choice.
 - [ ] Real plan prices — waits on user.

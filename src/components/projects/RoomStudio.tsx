@@ -105,7 +105,7 @@ export function RoomStudio(props: Props) {
       <Button size="icon" variant="ghost" title="Showroom" aria-label="Showroom" onClick={() => { if (showroom) { setShowroom(false); if (document.fullscreenElement) void document.exitFullscreen(); } else { setShowroom(true); void container.current?.requestFullscreen().catch(() => undefined); } }}>{showroom ? <X /> : <Expand />}</Button>
     </div>
     <div className={showroom ? "h-[calc(100dvh-46px)]" : "flex min-h-0 min-w-0 flex-1 flex-col lg:flex-row"}>
-      <div className={showroom ? "relative h-full" : "relative min-h-[600px] min-w-0 flex-1 lg:min-h-[calc(100dvh-300px)]"} {...(ready ? { "data-scene-ready": "true" } : {})} onDragOver={(e) => e.preventDefault()} onDrop={(e) => {
+      <div className={showroom ? "relative h-full" : "relative min-h-0 min-w-0 flex-1"} {...(ready ? { "data-scene-ready": "true" } : {})} onDragOver={(e) => e.preventDefault()} onDrop={(e) => {
         e.preventDefault(); if (readonly || rendering) return;
         const p = api.current?.floorPoint(e.clientX, e.clientY); if (!p) return;
         const id = e.dataTransfer.getData("application/kitchenflow-item"), kind = e.dataTransfer.getData("application/kitchenflow-decor");
@@ -118,7 +118,7 @@ export function RoomStudio(props: Props) {
         {!ready && <div className="absolute inset-0 flex items-center justify-center bg-card text-muted-foreground"><Loader2 className="mr-2 animate-spin" />Loading room…</div>}
         {rendering && <div className="absolute bottom-4 left-4 right-4 flex items-center gap-3 rounded-md border border-border bg-background p-3"><div className="h-1.5 flex-1 overflow-hidden rounded bg-muted"><div className="h-full bg-accent" style={{ width: `${Math.min(100, progress / samples * 100)}%` }} /></div><span className="text-xs tabular-nums">{progress}/{samples}</span><Button size="sm" variant="outline" onClick={() => setRendering(false)}><Pause />Live view</Button></div>}
       </div>
-      {!showroom && panel && <aside className="order-first max-h-[45dvh] w-full shrink-0 overflow-y-auto border-b border-border bg-background p-3 lg:max-h-none lg:w-[300px] lg:border-b-0 lg:border-r">
+      {!showroom && panel && <aside className="order-first max-h-[40dvh] w-full shrink-0 overflow-y-auto border-b border-border bg-background p-3 lg:max-h-none lg:w-64 lg:border-b-0 lg:border-r">
         <Tabs value={panel} onValueChange={setTab}>{props.panel === undefined && <TabsList className="w-full"><TabsTrigger value="build">Build</TabsTrigger><TabsTrigger value="room">Style</TabsTrigger><TabsTrigger value="decor">Decor</TabsTrigger><TabsTrigger value="render">Render</TabsTrigger></TabsList>}
           <TabsContent value="build" className="space-y-3">
             <p className="text-xs text-muted-foreground">Drag a cabinet from the library into the room. Drag it to move; it turns its back to the wall and locks against its neighbours. Pull the dots to resize.</p>
