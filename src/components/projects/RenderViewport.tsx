@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
-import { CustomBlending, DataTexture, Mesh, type Material, EquirectangularReflectionMapping, FloatType, LinearFilter, PerspectiveCamera, Plane, Raycaster, RGBAFormat, Vector2, Vector3 } from "three";
+import { CustomBlending, DataTexture, Mesh, type Material, EquirectangularReflectionMapping, FloatType, LinearFilter, PerspectiveCamera, Plane, Raycaster, RGBAFormat, Vector2, Vector3, type MeshBasicMaterial, type Texture } from "three";
 import type { OrbitControls as Controls } from "three-stdlib";
 import { FullScreenQuad } from "three/examples/jsm/postprocessing/Pass.js";
 import type { WebGLPathTracer } from "three-gpu-pathtracer";
@@ -49,9 +49,11 @@ export function RenderViewport({ target, rendering, samples, width, fov, onApi, 
     const pixelRatio = gl.getPixelRatio();
     gl.setPixelRatio(1); gl.setSize(width, Math.round(width * size.height / size.width), false);
     let environment: DataTexture | null = null, denoise: FullScreenQuad | null = null;
+    const view: { map: Texture | null } = { map: null };
     void import("three-gpu-pathtracer").then(async ({ WebGLPathTracer }) => {
       if (cancelled) return;
-      // A local equirectangular sky is used for progressive light transport; no external HDR dependency.
+      // The photographed sky that lights the live view also lights the render; a plain sky stands in when it is missing.
+      const live = scene.environment as Texture | null, photo = !!live && live.mapping === EquirectangularReflectionMapping;
       const data = new Float32Array(64 * 32 * 4);
       for (let y = 0; y < 32; y++) for (let x = 0; x < 64; x++) {
         const light = 0.35 + 1.1 * Math.max(0, Math.cos(y / 31 * Math.PI));
@@ -59,7 +61,11 @@ export function RenderViewport({ target, rendering, samples, width, fov, onApi, 
         data[offset] = light; data[offset + 1] = light * 0.97; data[offset + 2] = light * 0.92; data[offset + 3] = 1;
       }
       environment = new DataTexture(data, 64, 32, RGBAFormat, FloatType); environment.mapping = EquirectangularReflectionMapping; environment.minFilter = environment.magFilter = LinearFilter; environment.needsUpdate = true;
-      const snapshot = scene.clone(true); snapshot.environment = environment;
+      const snapshot = scene.clone(true);
+      if (photo) { snapshot.environment = live; snapshot.environmentIntensity = scene.environmentIntensity * 1.8; environment.dispose(); environment = null; } else snapshot.environment = environment;
+      // The sharp panorama behind the windows becomes the render's background.
+      scene.traverse((object) => { const map = object.userData["backdrop"] && object instanceof Mesh ? (object.material as MeshBasicMaterial).map : null; if (map) { view.map = map.clone(); view.map.mapping = EquirectangularReflectionMapping; view.map.needsUpdate = true; } });
+      if (view.map) { snapshot.background = view.map; snapshot.backgroundIntensity = 1.3; }
       // Selection helpers are not included in the customer render.
       // Tiny glowing parts (spot lenses, light strips) are only found by chance and leave white dots, so in the
       // render they just look lit; the lamps placed beside them do the lighting.
@@ -69,7 +75,7 @@ export function RenderViewport({ target, rendering, samples, width, fov, onApi, 
         const calm = (m: Material) => { const e = m as Material & { emissiveIntensity?: number }; if ((e.emissiveIntensity ?? 0) <= 1) return m; const c = m.clone() as typeof e; c.emissiveIntensity = 1; return c; };
         object.material = Array.isArray(object.material) ? object.material.map(calm) : calm(object.material as Material);
       });
-      const pt = new WebGLPathTracer(gl); pt.bounces = 5; pt.filterGlossyFactor = 0.6; pt.renderDelay = 0; pt.fadeDuration = 0; pt.minSamples = 1; pt.tiles.set(2, 2); pt.textureSize.set(1024, 1024);
+      const pt = new WebGLPathTracer(gl); pt.bounces = 8; pt.transmissiveBounces = 6; pt.filterGlossyFactor = 0.6; pt.renderDelay = 0; pt.fadeDuration = 0; pt.minSamples = 1; pt.tiles.set(2, 2); pt.textureSize.set(1024, 1024);
       const { DenoiseMaterial } = await import("three-gpu-pathtracer");
       const quad = new FullScreenQuad(new DenoiseMaterial({ blending: CustomBlending, premultipliedAlpha: gl.getContextAttributes()?.premultipliedAlpha ?? true }));
       denoise = quad;
@@ -86,7 +92,7 @@ export function RenderViewport({ target, rendering, samples, width, fov, onApi, 
       if (cancelled) return;
       starting.current = false;
     }).catch((error: unknown) => { if (!cancelled) onError(error instanceof Error ? error.message : "Path tracing is unavailable on this device"); });
-    return () => { cancelled = true; tracer.current?.dispose(); tracer.current = null; environment?.dispose(); denoise?.material.dispose(); denoise?.dispose(); starting.current = false; gl.setPixelRatio(pixelRatio); gl.setSize(size.width, size.height, false); };
+    return () => { cancelled = true; tracer.current?.dispose(); tracer.current = null; environment?.dispose(); view.map?.dispose(); denoise?.material.dispose(); denoise?.dispose(); starting.current = false; gl.setPixelRatio(pixelRatio); gl.setSize(size.width, size.height, false); };
   }, [rendering, samples, width, gl, scene, camera, size.width, size.height, onError]);
   useFrame((state) => {
     const pt = tracer.current;

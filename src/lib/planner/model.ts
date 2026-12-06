@@ -107,6 +107,13 @@ export const appearanceSchema = z.object({
   ceiling: z.boolean().default(true),
   spots: z.boolean().default(true),
 });
+export const annotationSchema = z.object({
+  id: z.string().uuid(), roomId: z.string().uuid(),
+  /** "plan", "wall:<wall id>" or "list:<page>". */
+  sheet: z.string().min(1).max(60),
+  kind: z.enum(["dim", "text", "leader"]),
+  a: point, b: point, text: z.string().max(300).default(""),
+});
 export const sceneSchema = z.object({
   schemaVersion: z.literal(1),
   rooms: z.array(roomSchema).min(1).max(50),
@@ -116,6 +123,7 @@ export const sceneSchema = z.object({
   decor: z.array(decorSchema).max(200).default([]),
   appearance: appearanceSchema.default(() => appearanceSchema.parse({})),
   cameras: z.array(z.object({ id: z.string().uuid(), name: z.string(), roomId: z.string().uuid(), position: z.tuple([z.number(), z.number(), z.number()]), target: z.tuple([z.number(), z.number(), z.number()]), fov: z.number().min(15).max(100) })).max(50).default([]),
+  annotations: z.array(annotationSchema).max(1000).default([]),
   renders: z.array(z.object({ id: z.string().uuid(), name: z.string(), roomId: z.string().uuid(), path: z.string(), createdAt: z.string() })).max(100).default([]),
 });
 export type Point = z.infer<typeof point>;
@@ -133,6 +141,7 @@ export type Placed = z.infer<typeof placedSchema>;
 export type Scene = z.infer<typeof sceneSchema>;
 export type FinishModel = z.infer<typeof finishModelSchema>;
 export type Decor = z.infer<typeof decorSchema>;
+export type Annotation = z.infer<typeof annotationSchema>;
 export type Snapshot = Placed["snapshot"];
 export const STATUSES = [
   "lead",

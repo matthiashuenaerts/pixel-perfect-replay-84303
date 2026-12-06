@@ -165,7 +165,7 @@ export function RoomStudio(props: Props) {
           </TabsContent>
           <TabsContent value="render" className="space-y-3">
             <Choice label="Image width" value={String(width)} values={["1280", "1920", "3840"]} disabled={rendering} onChange={(v) => setWidth(Number(v))} />
-            <Choice label="Samples" value={String(samples)} values={["64", "256", "512", "1024"]} disabled={rendering} onChange={(v) => setSamples(Number(v))} />
+            <Choice label="Samples" value={String(samples)} values={["64", "256", "512", "1024", "2048"]} disabled={rendering} onChange={(v) => setSamples(Number(v))} />
             <Button className="w-full" size="sm" disabled={!ready} onClick={() => { setRenderError(""); setProgress(0); setRendering(!rendering); }}>{rendering ? <Pause /> : <Play />}{rendering ? "Stop rendering" : "Path-traced render"}</Button>
             {renderError && <p role="alert" className="text-xs text-destructive">{renderError}</p>}
             <Button variant="outline" className="w-full" size="sm" disabled={!ready || readonly || busy} onClick={() => void capture(true)}>{busy ? <Loader2 className="animate-spin" /> : <Image />}Save to gallery</Button>

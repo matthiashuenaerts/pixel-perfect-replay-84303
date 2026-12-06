@@ -1,13 +1,15 @@
 import { Suspense, useEffect, useMemo, useRef } from "react";
 import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { Environment, Lightformer, useGLTF } from "@react-three/drei";
-import { BackSide, Box3, CanvasTexture, DoubleSide, Mesh, MeshStandardMaterial, Plane, RepeatWrapping, Shape, SRGBColorSpace, TextureLoader, Vector3, type Group, type Ray, type Texture } from "three";
+import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import { BackSide, Box3, BufferAttribute, BufferGeometry, CanvasTexture, DoubleSide, Mesh, MeshStandardMaterial, Plane, RepeatWrapping, Shape, SRGBColorSpace, TextureLoader, Vector3, type Group, type InterleavedBufferAttribute, type Ray, type Texture } from "three";
 import type { Material } from "@/lib/library";
 import type { Scene, Room, Placed, Decor } from "@/lib/planner/model";
 import { bounds, distance, projectOnWall, resizePlaced, snapGrid, snapPlacement, surfaceHeight, type Edge } from "@/lib/planner/geometry";
 import { resolveSlots } from "@/lib/planner/finishes";
 import { decorEntry, type DecorEntry } from "@/lib/planner/decor";
 import { SURFACE_SIZE, surfaceTexture, type SurfaceKind } from "./surfaces";
+import { skyUrls, useImageTexture, usePbr, type PbrKind } from "./textures";
 
 export type SurfacePalette = { carcass: string; front: string; handle: string; floor: string; wall: string; sky: string; light: string };
 export type SceneProps = {
@@ -32,6 +34,15 @@ function useSurface(material: Material | undefined, fallback: string, urls: Reco
     }
     return mat;
   }, [material, fallback, size[0], size[1], look.roughness, look.metalness]);
+  // Photographed grain or stone replaces the drawn pattern once it has loaded; the material's colour tints it.
+  const pbr = usePbr(material?.albedo_path ? null : material?.has_grain ? "wood_veneer" : material?.kind === "worktop" ? "floor_marble" : null, size);
+  useEffect(() => {
+    if (!pbr) return;
+    const drawn = result.map;
+    result.map = pbr.map; result.normalMap = pbr.normalMap; result.roughnessMap = pbr.roughnessMap; result.normalScale.set(0.5, 0.5);
+    result.color.set(material?.color ?? fallback); result.roughness = material?.has_grain ? 1 : 0.55; result.needsUpdate = true;
+    if (drawn && drawn !== pbr.map) drawn.dispose();
+  }, [pbr, result]);
   useEffect(() => {
     const loader = new TextureLoader(); let cancelled = false;
     const loaded: Texture[] = [];
@@ -102,8 +113,10 @@ function Handle({ position, axis, arrow, color, onStart, onMove, onEnd }: { posi
 
 /* ---------- cabinets ---------- */
 
-function Panel({ position, size, material }: { position: [number, number, number]; size: [number, number, number]; material: MeshStandardMaterial }) {
-  return <mesh position={position} castShadow receiveShadow material={material}><boxGeometry args={size} /></mesh>;
+function Panel({ position, size, material, round = 0 }: { position: [number, number, number]; size: [number, number, number]; material: MeshStandardMaterial; /** Edge radius (m): eased edges catch the light like real fronts. */ round?: number }) {
+  const eased = useMemo(() => (round > 0 && Math.min(size[0], size[1], size[2]) > round * 3 ? new RoundedBoxGeometry(size[0], size[1], size[2], 2, round) : null), [size[0], size[1], size[2], round]);
+  useEffect(() => () => eased?.dispose(), [eased]);
+  return <mesh position={position} castShadow receiveShadow material={material} {...(eased ? { geometry: eased } : {})}>{!eased && <boxGeometry args={size} />}</mesh>;
 }
 function Pull({ at, vertical, length, kind, material }: { at: [number, number, number]; vertical: boolean; length: number; kind: "bar" | "knob" | "none"; material: MeshStandardMaterial }) {
   if (kind === "none") return null;
@@ -152,7 +165,7 @@ function Cabinet({ item, scene, room, materials, urls, palette, selected, editab
   const raise = (mm: number) => { const o = origin.current; if (!o) return; const s = o.item.snapshot, step = Math.max(1, s.height_step); apply({ ...o.item, h: Math.max(Math.min(s.height_min, s.height_max), Math.min(Math.max(s.height_max, s.height_min), Math.round((o.item.h + mm) / step) * step)) }); };
 
   return <group position={[item.x / 1000, item.z / 1000, item.y / 1000]} rotation-y={-item.rotation * Math.PI / 180} {...drag} {...(editable ? {} : { onClick: (e: ThreeEvent<MouseEvent>) => { e.stopPropagation(); onSelect(item.id); } })}>
-    {worktop || h < 0.12 ? <Panel size={[w, h, d]} position={[w / 2, h / 2, d / 2]} material={worktop ? top : front} /> : <>
+    {worktop || h < 0.12 ? <Panel size={[w, h, d]} position={[w / 2, h / 2, d / 2]} material={worktop ? top : front} round={worktop ? 0.003 : 0} /> : <>
       <Panel size={[t, h - plinth, d]} position={[t / 2, (h + plinth) / 2, d / 2]} material={body} />
       <Panel size={[t, h - plinth, d]} position={[w - t / 2, (h + plinth) / 2, d / 2]} material={body} />
       <Panel size={[w - 2 * t, h - plinth, t]} position={[w / 2, (h + plinth) / 2, t / 2]} material={body} />
@@ -169,7 +182,7 @@ function Cabinet({ item, scene, room, materials, urls, palette, selected, editab
           ? [x + side * (fw / 2 - 0.04), mount === "wall" ? low : h > 1.5 ? Math.max(low, Math.min(high, 1.05 - item.z / 1000)) : high, face]
           : [x, fh < 0.14 ? y : y + fh / 2 - 0.05, face];
         return <group key={`front${i}`}>
-          <Panel size={[fw, fh, t]} position={[x, y, d]} material={front} />
+          <Panel size={[fw, fh, t]} position={[x, y, d]} material={front} round={0.0015} />
           {style === "shaker" && <>
             {[-1, 1].map((sign) => <Panel key={`v${sign}`} size={[0.06, fh, 0.009]} position={[x + sign * (fw / 2 - 0.03), y, d + t / 2 + 0.0045]} material={front} />)}
             {[-1, 1].map((sign) => <Panel key={`h${sign}`} size={[fw - 0.12, 0.06, 0.009]} position={[x, y + sign * (fh / 2 - 0.03), d + t / 2 + 0.0045]} material={front} />)}
@@ -201,6 +214,25 @@ function Cabinet({ item, scene, room, materials, urls, palette, selected, editab
 /* ---------- room shell ---------- */
 
 const WALL_LOOK: Record<Scene["appearance"]["wall"], { roughness: number; bump: number }> = { paint: { roughness: 0.92, bump: 0 }, plaster: { roughness: 0.97, bump: 0.6 }, brick: { roughness: 0.9, bump: 2.5 }, concrete: { roughness: 0.85, bump: 0.8 } };
+const WALL_SET: Record<Scene["appearance"]["wall"], PbrKind> = { paint: "wall_plaster", plaster: "wall_plaster", brick: "wall_brick", concrete: "wall_concrete" };
+const FLOOR_SET: Record<Scene["appearance"]["floor"], PbrKind> = { wood: "floor_wood", tile: "floor_tile", marble: "floor_marble", concrete: "floor_concrete" };
+const FLOOR_GLOSS: Record<Scene["appearance"]["floor"], number> = { wood: 0.9, tile: 0.75, marble: 0.4, concrete: 1 };
+/** Plain float copies of compressed model geometry: the photo render cannot read packed or interleaved attributes. */
+const plainCache = new WeakMap<BufferGeometry, BufferGeometry>();
+function plainGeometry(source: BufferGeometry): BufferGeometry {
+  let out = plainCache.get(source);
+  if (out) return out;
+  out = new BufferGeometry();
+  for (const [name, attribute] of Object.entries(source.attributes)) {
+    const a = attribute as BufferAttribute | InterleavedBufferAttribute, n = a.itemSize, data = new Float32Array(a.count * n);
+    for (let i = 0; i < a.count; i++) for (let c = 0; c < n; c++) data[i * n + c] = a.getComponent(i, c);
+    out.setAttribute(name, new BufferAttribute(data, n));
+  }
+  if (source.index) out.setIndex(new BufferAttribute(Uint32Array.from(source.index.array), 1));
+  for (const g of source.groups) out.addGroup(g.start, g.count, g.materialIndex);
+  plainCache.set(source, out);
+  return out;
+}
 /** One solid stretch of wall; the finish continues unbroken across neighbouring stretches. */
 function WallPiece({ x, y, w, h, thick, kind, color }: { x: number; y: number; w: number; h: number; thick: number; kind: Scene["appearance"]["wall"]; color: string }) {
   const map = useMemo(() => {
@@ -209,7 +241,11 @@ function WallPiece({ x, y, w, h, thick, kind, color }: { x: number; y: number; w
   }, [kind, color, x, y, w, h]);
   useEffect(() => () => map.dispose(), [map]);
   const look = WALL_LOOK[kind];
-  return <mesh position={[x, y, 0]} castShadow receiveShadow><boxGeometry args={[w, h, thick]} /><meshStandardMaterial map={map} bumpMap={look.bump ? map : null} bumpScale={look.bump} roughness={look.roughness} /></mesh>;
+  const pbr = usePbr(WALL_SET[kind], [w, h], [x - w / 2, y - h / 2]);
+  const relief = kind === "paint" ? 0.18 : kind === "brick" ? 1.2 : 0.7;
+  return <mesh position={[x, y, 0]} castShadow receiveShadow><boxGeometry args={[w, h, thick]} />{pbr
+    ? <meshStandardMaterial key={`photo-${kind}`} color={color} map={kind === "paint" ? null : pbr.map} normalMap={pbr.normalMap} normalScale={[relief, relief]} roughnessMap={pbr.roughnessMap} roughness={1} envMapIntensity={0.5} />
+    : <meshStandardMaterial key="drawn" map={map} bumpMap={look.bump ? map : null} bumpScale={look.bump} roughness={look.roughness} />}</mesh>;
 }
 
 function WindowUnit({ fw, fh, thick, low, trim, glass, metal }: { fw: number; fh: number; thick: number; low: boolean; trim: React.ReactNode; glass: React.ReactNode; metal: React.ReactNode }) {
@@ -310,7 +346,7 @@ function LoadedDecor({ entry }: { entry: DecorEntry }) {
     const clone = gltf.scene.clone(true);
     const box = new Box3().setFromObject(clone), size = box.getSize(new Vector3()), center = box.getCenter(new Vector3());
     const scale = entry.height ? entry.height / Math.max(0.001, size.y) : 1;
-    clone.traverse((o) => { if (o instanceof Mesh) { o.castShadow = true; o.receiveShadow = true; } });
+    clone.traverse((o) => { if (o instanceof Mesh) { o.castShadow = true; o.receiveShadow = true; o.geometry = plainGeometry(o.geometry as BufferGeometry); } });
     return { clone, scale, offset: [-center.x * scale, -(entry.hang ? box.max.y : box.min.y) * scale, -center.z * scale] as [number, number, number], drop: size.y * scale };
   }, [gltf.scene, entry.height, entry.hang]);
   return <>
@@ -366,6 +402,8 @@ export function RoomScene(props: SceneProps) {
     const t = new CanvasTexture(canvas); t.colorSpace = SRGBColorSpace; return t;
   }, [evening, studio]);
   useEffect(() => () => sky.dispose(), [sky]);
+  const outside = skyUrls(appearance.lighting), backdrop = useImageTexture(outside.jpg);
+  const floorPhoto = usePbr(FLOOR_SET[appearance.floor], [1, 1]);
   const center: [number, number, number] = [(b.x + b.width / 2) / 1000, 0, (b.y + b.height / 2) / 1000];
   const ceiling = room.height / 1000, reach = Math.max(b.width, b.height) / 2000 + 2.5;
   // With every wall standing the ceiling blocks the sun, so daylight only falls in through the windows.
@@ -379,13 +417,16 @@ export function RoomScene(props: SceneProps) {
   const floorLook = { wood: [0.48, 0.5], tile: [0.28, 1.2], marble: [0.12, 0], concrete: [0.6, 0.4] }[appearance.floor] ?? [0.5, 0];
   return <>
     <color attach="background" args={[palette.sky]} />
-    <mesh position={center} userData={{ helper: true }} raycast={() => null}><sphereGeometry args={[70, 32, 16]} /><meshBasicMaterial map={sky} side={BackSide} fog={false} toneMapped={false} depthWrite={false} /></mesh>
-    <ambientLight intensity={evening ? 0.28 : closed ? 0.7 : 0.5} />
-    <hemisphereLight args={[palette.sky, appearance.floorColor, evening ? 0.3 : 0.6]} />
+    {/* The surroundings seen through the windows: a photographed panorama, or a plain sky until it has loaded. */}
+    <mesh position={[center[0], backdrop ? 1.5 : 0, center[2]]} scale={[-1, 1, 1]} userData={backdrop ? { helper: true, backdrop: true } : { helper: true }} raycast={() => null}><sphereGeometry args={[70, 48, 24]} /><meshBasicMaterial key={backdrop ? "photo" : "sky"} map={backdrop ?? sky} side={BackSide} fog={false} toneMapped={false} depthWrite={false} /></mesh>
+    <ambientLight intensity={outside.hdr ? (evening ? 0.12 : closed ? 0.3 : 0.2) : evening ? 0.28 : closed ? 0.7 : 0.5} />
+    <hemisphereLight args={[palette.sky, appearance.floorColor, outside.hdr ? (evening ? 0.15 : 0.3) : evening ? 0.3 : 0.6]} />
     <directionalLight position={[center[0] + 6 * Math.cos(angle), evening ? 2.2 : 5, center[2] + 6 * Math.sin(angle)]} target-position={center} intensity={(evening ? 0.6 : 3) * appearance.intensity} color={evening ? "#ffb27a" : palette.light} castShadow shadow-mapSize={[4096, 4096]} shadow-camera-left={-reach} shadow-camera-right={reach} shadow-camera-top={reach} shadow-camera-bottom={-reach} shadow-camera-near={0.5} shadow-camera-far={30} shadow-bias={-0.0003} shadow-normalBias={0.03} shadow-radius={3} />
-    <Environment resolution={128}><Lightformer intensity={3 * appearance.intensity} position={[center[0], 5, center[2]]} rotation-x={Math.PI / 2} scale={[8, 8, 1]} /><Lightformer intensity={1.5} position={[center[0] - 5, 2, center[2]]} rotation-y={Math.PI / 2} scale={[5, 4, 1]} color={palette.sky} /><Lightformer intensity={1} position={[center[0] + 5, 2, center[2]]} rotation-y={-Math.PI / 2} scale={[5, 4, 1]} color={palette.light} /></Environment>
-    <mesh rotation-x={-Math.PI / 2} position={[center[0], -0.02, center[2]]} receiveShadow raycast={() => null}><circleGeometry args={[40, 48]} />{studio ? <meshStandardMaterial color={palette.wall} roughness={1} /> : <meshStandardMaterial map={lawn} roughness={1} />}</mesh>
-    <mesh rotation-x={-Math.PI / 2} receiveShadow><shapeGeometry args={[shape]} /><meshStandardMaterial map={floor} bumpMap={floorLook[1] ? floor : null} bumpScale={floorLook[1] ?? 0} roughness={floorLook[0] ?? 0.5} envMapIntensity={appearance.floor === "marble" ? 1.2 : 0.7} /></mesh>
+    {outside.hdr ? <Suspense fallback={null}><Environment files={outside.hdr} environmentIntensity={(evening ? 0.5 : studio ? 0.9 : 0.7) * Math.min(2, appearance.intensity)} /></Suspense> : <Environment resolution={128}><Lightformer intensity={3 * appearance.intensity} position={[center[0], 5, center[2]]} rotation-x={Math.PI / 2} scale={[8, 8, 1]} /><Lightformer intensity={1.5} position={[center[0] - 5, 2, center[2]]} rotation-y={Math.PI / 2} scale={[5, 4, 1]} color={palette.sky} /><Lightformer intensity={1} position={[center[0] + 5, 2, center[2]]} rotation-y={-Math.PI / 2} scale={[5, 4, 1]} color={palette.light} /></Environment>}
+    {!backdrop && <mesh rotation-x={-Math.PI / 2} position={[center[0], -0.02, center[2]]} receiveShadow raycast={() => null}><circleGeometry args={[40, 48]} />{studio ? <meshStandardMaterial color={palette.wall} roughness={1} /> : <meshStandardMaterial map={lawn} roughness={1} />}</mesh>}
+    <mesh rotation-x={-Math.PI / 2} receiveShadow><shapeGeometry args={[shape]} />{floorPhoto
+      ? <meshStandardMaterial key={`photo-${appearance.floor}`} color={appearance.floorColor} map={floorPhoto.map} normalMap={floorPhoto.normalMap} normalScale={[0.6, 0.6]} roughnessMap={floorPhoto.roughnessMap} roughness={FLOOR_GLOSS[appearance.floor]} envMapIntensity={appearance.floor === "marble" ? 1.2 : 0.8} />
+      : <meshStandardMaterial key="drawn" map={floor} bumpMap={floorLook[1] ? floor : null} bumpScale={floorLook[1] ?? 0} roughness={floorLook[0] ?? 0.5} envMapIntensity={appearance.floor === "marble" ? 1.2 : 0.7} />}</mesh>
     {appearance.ceiling && <mesh rotation-x={-Math.PI / 2} position={[0, ceiling, 0]} castShadow={closed} raycast={() => null}><shapeGeometry args={[shape]} /><meshStandardMaterial color="#fbfaf7" roughness={0.95} side={BackSide} /></mesh>}
     {appearance.ceiling && appearance.spots && spots.map(([x, z], i) => <group key={i} position={[x, ceiling - 0.004, z]}>
       <mesh rotation-x={Math.PI / 2} raycast={() => null}><ringGeometry args={[0.04, 0.055, 24]} /><meshStandardMaterial color="#e9e8e4" metalness={0.6} roughness={0.3} /></mesh>
