@@ -33,7 +33,7 @@ describe("production drawings", () => {
     const wall = room.walls[0];
     if (!wall) throw new Error("no wall");
     const t = 0.25, x = wall.a.x + (wall.b.x - wall.a.x) * t, y = wall.a.y + (wall.b.y - wall.a.y) * t;
-    const withWindow = { ...room, features: [{ id: crypto.randomUUID(), kind: "window" as const, x, y, width: 900, depth: 100, height: 1200, sill: 900, rotation: 0, notes: "", photo: null }] };
+    const withWindow = { ...room, features: [{ id: crypto.randomUUID(), kind: "window" as const, x, y, width: 900, depth: 100, height: 1200, sill: 900, rotation: 0, notes: "", photo: null, view: "auto" }] };
     const found = wallOpenings(withWindow, wall);
     expect(found).toHaveLength(1);
     expect(Math.round((found[0]?.u1 ?? 0) - (found[0]?.u0 ?? 0))).toBe(900);

@@ -1,4 +1,5 @@
 import type { Room, Placed } from "@/lib/planner/model";
+import { cabinetName } from "@/lib/planner/cabinet";
 import { distance, projectOnWall } from "@/lib/planner/geometry";
 import {
   Select,
@@ -75,7 +76,7 @@ export function WallElevation({
                 if (e.key === "Enter") onSelect(i.id);
               }}
               role="button"
-              aria-label={`Select ${i.snapshot.name}`}
+              aria-label={`Select ${cabinetName(i)}`}
             >
               <rect
                 x={x}

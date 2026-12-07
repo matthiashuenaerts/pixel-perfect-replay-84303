@@ -57,6 +57,9 @@ import { CabinetElevation } from "@/components/app/CabinetElevation";
 import { WallElevation } from "./WallElevation";
 import { FinishModels } from "./FinishModels";
 import { Drawings } from "./Drawings";
+import { CabinetConfigurator } from "./CabinetConfigurator";
+import { PRESETS, PRESET_GROUPS, NL_MOUNT, presetConfig, cabinetName, dutchName, countComponents } from "@/lib/planner/cabinet";
+import { isCabinet } from "@/lib/planner/cabinet-item";
 import { numbered } from "@/lib/planner/drawing";
 import { decorEntry } from "@/lib/planner/decor";
 import { resolveSlots } from "@/lib/planner/finishes";
@@ -84,6 +87,7 @@ import {
   snapshotItem,
   FEATURE_KINDS,
   STATUSES,
+  WINDOW_VIEWS,
   type Scene,
   type Room,
   type Point,
@@ -173,6 +177,13 @@ export function ProjectEditor({ project }: { project: Project }) {
     },
     [manage],
   );
+  // Open doors and drawers are part of the saved scene; viewers without edit rights keep their own.
+  const [viewOpen, setViewOpen] = useState<string[] | null>(null);
+  const openParts = manage ? scene.open : (viewOpen ?? scene.open);
+  const setOpenParts = (next: string[]) => {
+    if (manage) setScene((s) => ({ ...s, open: next }));
+    else setViewOpen(next);
+  };
   const updateRoom = (patch: Partial<Room>) => {
     if (room)
       commit({
@@ -358,7 +369,7 @@ export function ProjectEditor({ project }: { project: Project }) {
   const filtered = (library.data ?? []).filter(
     (i) =>
       (libraryFilter === "all" || i.mount === libraryFilter) &&
-      `${i.name} ${i.sku ?? ""} ${i.tags.join(" ")}`.toLowerCase().includes(search.toLowerCase()),
+      `${i.name} ${dutchName(i.name)} ${i.sku ?? ""} ${i.tags.join(" ")}`.toLowerCase().includes(search.toLowerCase()),
   );
   const prices = buildPriceBook(materials.data ?? [], hardware.data ?? [], labor.data ?? []);
   const estimates = costs
@@ -369,9 +380,9 @@ export function ProjectEditor({ project }: { project: Project }) {
             w: i.w,
             h: i.h,
             d: i.d,
-            doors: i.snapshot.door_count,
-            drawers: i.snapshot.drawer_count,
-            shelves: i.snapshot.shelf_count,
+            doors: i.config ? countComponents(i.config).doors : i.snapshot.door_count,
+            drawers: i.config ? countComponents(i.config).drawers : i.snapshot.drawer_count,
+            shelves: i.config ? countComponents(i.config).shelves : i.snapshot.shelf_count,
             qty: i.quantity,
           },
           components: (components.data ?? []).filter(
@@ -390,10 +401,39 @@ export function ProjectEditor({ project }: { project: Project }) {
       !id ? [] : add ? (s.includes(id) ? s.filter((v) => v !== id) : [...s, id]) : [id],
     );
   }
+  /** A cabinet type ("preset:<key>") or a saved own cabinet ("custom:<id>"), hung on a library cabinet of the same kind for pricing. */
+  function typed(id: string, keep?: { w: number; h: number; d: number; mount: string }) {
+    const custom = id.startsWith("custom:") ? scene.presets.find((p) => p.id === id.slice(7)) : undefined;
+    const preset = id.startsWith("preset:") ? PRESETS.find((p) => p.key === id.slice(7)) : undefined;
+    const mount = custom?.mount ?? preset?.mount;
+    if (!mount) return null;
+    const width = custom?.w ?? preset?.w ?? 600;
+    const base = (library.data ?? [])
+      .filter((i) => i.mount === mount && i.height_mm >= 300 && i.width_mm >= 250)
+      .sort((a, b) => Math.abs(a.width_mm - width) - Math.abs(b.width_mm - width))[0];
+    if (!base) {
+      toast.error("Voeg eerst een kast van deze soort toe aan de bibliotheek.");
+      return null;
+    }
+    const same = keep && keep.mount === mount ? keep : undefined;
+    const dims = custom
+      ? { w: custom.w, h: custom.h, d: custom.d }
+      : { w: preset?.d ? preset.w : (same?.w ?? width), h: preset?.h ?? same?.h ?? base.height_mm, d: preset?.d ?? same?.d ?? base.depth_mm };
+    const config = custom ? custom.config : preset ? presetConfig(preset, dims) : null;
+    return config ? { base, dims, config, mount } : null;
+  }
+  function replaceType(id: string) {
+    if (!item) return;
+    const t = typed(id, { w: item.w, h: item.h, d: item.d, mount: item.snapshot.mount });
+    if (!t) return;
+    const moved = t.mount !== item.snapshot.mount;
+    updateItem(item.id, { ...t.dims, config: t.config, ...(moved ? { snapshot: snapshotItem(t.base), z: t.mount === "wall" ? 1450 : 0 } : {}) });
+  }
   function addLibrary(id: string, p?: Point) {
-    const source = library.data?.find((i) => i.id === id);
-    if (!source || !room) return;
-    const base: Placed = { ...placeItem(source, room.id, 0, 0), modelId: scene.defaultModelId };
+    const t = id.includes(":") ? typed(id) : null;
+    const source = t?.base ?? library.data?.find((i) => i.id === id);
+    if (!source || !room || (id.includes(":") && !t)) return;
+    const base: Placed = { ...placeItem(source, room.id, 0, 0), modelId: scene.defaultModelId, ...(t ? { ...t.dims, config: t.config } : {}) };
     if (source.mount === "worktop") base.z = (p ? surfaceHeight(p, scene.items, room.id) : item ? item.z + item.h : 0) || 900;
     // Dropped: snap around the drop point. Clicked: beside the selected cabinet or the first free wall space.
     const placed = p
@@ -440,6 +480,7 @@ export function ProjectEditor({ project }: { project: Project }) {
       rotation: nearestWall ? Math.atan2(nearestWall.b.y - nearestWall.a.y, nearestWall.b.x - nearestWall.a.x) * 180 / Math.PI : 0,
       notes: "",
       photo: null,
+      view: "auto",
     };
     updateRoom({ features: [...room.features, f] });
     setSelected([f.id]);
@@ -599,6 +640,48 @@ export function ProjectEditor({ project }: { project: Project }) {
   }
   const runNames = [...new Set(activeItems.map((i) => i.run).filter(Boolean))];
   const libraryPanel = (<>
+              <details className="mb-3 rounded-md border border-border" open>
+                <summary className="cursor-pointer select-none px-2 py-1.5 text-xs font-medium">Kasttypes ({PRESETS.length + scene.presets.length})</summary>
+                <div className="max-h-72 overflow-auto px-1 pb-2">
+                  {PRESET_GROUPS.map((group) => {
+                    const list = PRESETS.filter((p) => p.group === group && p.name.toLowerCase().includes(search.toLowerCase()));
+                    return list.length ? (
+                      <div key={group}>
+                        <p className="mt-2 px-1.5 text-[10px] uppercase tracking-wide text-muted-foreground">{group}</p>
+                        {list.map((p) => (
+                          <button key={p.key} type="button" disabled={!manage} draggable={manage} title={`${p.name} toevoegen`}
+                            onDragStart={(e) => e.dataTransfer.setData("application/kitchenflow-item", `preset:${p.key}`)}
+                            onClick={() => addLibrary(`preset:${p.key}`)}
+                            className="block w-full truncate rounded px-1.5 py-1 text-left text-xs hover:bg-muted disabled:opacity-50">
+                            {p.name}
+                          </button>
+                        ))}
+                      </div>
+                    ) : null;
+                  })}
+                  {scene.presets.length > 0 && (
+                    <div>
+                      <p className="mt-2 px-1.5 text-[10px] uppercase tracking-wide text-muted-foreground">Eigen kasten</p>
+                      {scene.presets.map((p) => (
+                        <div key={p.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center">
+                          <button type="button" disabled={!manage} draggable={manage}
+                            onDragStart={(e) => e.dataTransfer.setData("application/kitchenflow-item", `custom:${p.id}`)}
+                            onClick={() => addLibrary(`custom:${p.id}`)}
+                            className="truncate rounded px-1.5 py-1 text-left text-xs hover:bg-muted disabled:opacity-50">
+                            {p.name}
+                          </button>
+                          {manage && (
+                            <Button variant="ghost" size="icon" className="size-6" aria-label={`${p.name} verwijderen`} title="Verwijderen"
+                              onClick={() => commit({ ...scene, presets: scene.presets.filter((o) => o.id !== p.id) })}>
+                              <Trash2 className="size-3" />
+                            </Button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </details>
               <div className="relative mb-2">
                 <Search className="absolute left-2 top-3 size-3.5 text-muted-foreground" />
                 <Input
@@ -614,10 +697,10 @@ export function ProjectEditor({ project }: { project: Project }) {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="all">All items</SelectItem>
+                  <SelectItem value="all">{NL_MOUNT["all"]}</SelectItem>
                   {["floor", "wall", "tall", "worktop", "free"].map((m) => (
-                    <SelectItem key={m} value={m} className="capitalize">
-                      {m}
+                    <SelectItem key={m} value={m}>
+                      {NL_MOUNT[m] ?? m}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -641,7 +724,7 @@ export function ProjectEditor({ project }: { project: Project }) {
                       className="h-12 w-10 shrink-0"
                     />
                     <div className="min-w-0 flex-1">
-                      <p className="line-clamp-2 text-xs font-medium">{i.name}</p>
+                      <p className="line-clamp-2 text-xs font-medium">{dutchName(i.name)}</p>
                       <p className="text-[10px] text-muted-foreground">
                         {i.width_mm} × {i.depth_mm}
                       </p>
@@ -651,8 +734,8 @@ export function ProjectEditor({ project }: { project: Project }) {
                         variant="ghost"
                         size="icon"
                         className="size-6 shrink-0"
-                        title={`Add ${i.name}`}
-                        aria-label={`Add ${i.name}`}
+                        title={`Add ${dutchName(i.name)}`}
+                        aria-label={`Add ${dutchName(i.name)}`}
                         onClick={() => addLibrary(i.id)}
                       >
                         <Plus className="size-3" />
@@ -848,7 +931,7 @@ export function ProjectEditor({ project }: { project: Project }) {
           ) : view === "drawing" ? (
             <Drawings scene={scene} room={room} readonly={!manage} onChange={commit} meta={{ company: org.name, project: project.name, address: project.address ?? "", revision: version }} />
           ) : view === "3d" ? (
-            <Suspense fallback={<Skeleton className="h-full w-full" />}><RoomStudio scene={scene} room={room} materials={materials.data ?? []} selected={selected} readonly={!manage} orgId={project.organization_id} projectId={project.id} onChange={commit} onSelect={select} onDropItem={addLibrary} onCountertop={worktops} onRotate={rotateSelection} onDuplicate={duplicateSelection} onRemove={remove} panel={STUDIO_PANEL[tab] ?? null} /></Suspense>
+            <Suspense fallback={<Skeleton className="h-full w-full" />}><RoomStudio scene={scene} room={room} materials={materials.data ?? []} selected={selected} readonly={!manage} orgId={project.organization_id} projectId={project.id} onChange={commit} onSelect={select} onDropItem={addLibrary} onCountertop={worktops} onRotate={rotateSelection} onDuplicate={duplicateSelection} onRemove={remove} open={openParts} onOpen={setOpenParts} panel={STUDIO_PANEL[tab] ?? null} /></Suspense>
           ) : (
             <WallElevation
               room={room}
@@ -872,7 +955,7 @@ export function ProjectEditor({ project }: { project: Project }) {
           </h2>
           {item ? (
             <>
-              <p className="text-sm font-medium">{item.snapshot.name}</p>
+              <p className="text-sm font-medium">{cabinetName(item)}</p>
               <p className="text-xs text-muted-foreground">
                 Library revision {item.snapshot.version}
               </p>
@@ -934,7 +1017,10 @@ export function ProjectEditor({ project }: { project: Project }) {
                   ))}
                 </datalist>
               </Field>
-              {!item.modelId && Object.entries(item.slots).map(([slot, material]) => (
+              {isCabinet(item) && (
+                <CabinetConfigurator item={item} scene={scene} materials={materials.data ?? []} selected={selected} readonly={!manage} onChange={commit} open={openParts} onOpen={setOpenParts} onType={replaceType} />
+              )}
+              {!isCabinet(item) && !item.modelId && Object.entries(item.slots).map(([slot, material]) => (
                 <Field key={slot} label={slot}>
                   <Select
                     disabled={!manage}
@@ -1100,6 +1186,18 @@ export function ProjectEditor({ project }: { project: Project }) {
                   />
                 ))}
               </div>
+              {feature.kind === "window" && (
+                <Field label="View through the window">
+                  <Select disabled={!manage} value={feature.view} onValueChange={(v) => updateFeature(feature.id, { view: v })}>
+                    <SelectTrigger aria-label="View through the window"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {Object.entries(WINDOW_VIEWS).map(([key, label]) => (
+                        <SelectItem key={key} value={key}>{label}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Field>
+              )}
               <Field label="Point notes">
                 <Textarea
                   disabled={!manage}
@@ -1180,7 +1278,7 @@ export function ProjectEditor({ project }: { project: Project }) {
                         className="h-auto max-w-full whitespace-normal px-0 text-left text-xs text-destructive"
                         onClick={() => select(i.id)}
                       >
-                        Overlap: {i.snapshot.name}
+                        Overlap: {cabinetName(i)}
                       </Button>
                     </li>
                   ))}
@@ -1223,7 +1321,7 @@ export function ProjectEditor({ project }: { project: Project }) {
                     `${project.name}-items.csv`,
                     toCsv(
                       estimates.map((e) => ({
-                        name: e.item.snapshot.name,
+                        name: cabinetName(e.item),
                         run: e.item.run,
                         width: e.item.w,
                         height: e.item.h,
@@ -1290,7 +1388,7 @@ export function ProjectEditor({ project }: { project: Project }) {
               {activeItems.filter((i) => i.run === run).sort((p, q) => (positions.get(p.id) ?? 0) - (positions.get(q.id) ?? 0)).map((i) => (
                 <button key={i.id} type="button" onClick={(e) => select(i.id, e.shiftKey || e.ctrlKey || e.metaKey)} className={`grid w-full grid-cols-[1.5rem_minmax(0,1fr)_auto] items-baseline gap-1 py-1 pl-4 pr-2 text-left text-xs hover:bg-muted ${selected.includes(i.id) ? "bg-muted font-medium" : ""} ${collisions.has(i.id) ? "text-destructive" : ""}`}>
                   <span className="tabular-nums text-muted-foreground">{positions.get(i.id)}</span>
-                  <span className="truncate">{i.snapshot.name}</span>
+                  <span className="truncate">{cabinetName(i)}</span>
                   <span className="tabular-nums text-muted-foreground">{i.w}</span>
                 </button>
               ))}
@@ -1316,7 +1414,7 @@ export function ProjectEditor({ project }: { project: Project }) {
           const e = estimates.find((x) => x.item.id === i.id);
           return (
             <button key={i.id} type="button" onClick={() => select(i.id)} className={`grid w-full grid-cols-[minmax(0,1fr)_auto] gap-2 px-2 py-1 text-left text-xs hover:bg-muted ${selected.includes(i.id) ? "bg-muted" : ""}`}>
-              <span className="truncate">{i.quantity > 1 ? `${i.quantity}× ` : ""}{i.snapshot.name} <span className="text-muted-foreground">{i.w}×{i.h}×{i.d}</span></span>
+              <span className="truncate">{i.quantity > 1 ? `${i.quantity}× ` : ""}{cabinetName(i)} <span className="text-muted-foreground">{i.w}×{i.h}×{i.d}</span></span>
               {e && <span className="tabular-nums">{e.result.sales.toFixed(2)}</span>}
             </button>
           );
@@ -1457,7 +1555,7 @@ export function ProjectEditor({ project }: { project: Project }) {
         )}
         <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto bg-card">{viewport}</main>
         {propsOpen && view !== "drawing" && (
-          <aside className="hidden w-64 shrink-0 space-y-4 overflow-y-auto border-l border-border bg-background p-3 lg:block" aria-label="Properties">
+          <aside className={`hidden ${item ? "w-80" : "w-64"} shrink-0 space-y-4 overflow-y-auto border-l border-border bg-background p-3 lg:block`} aria-label="Properties">
             {properties}
           </aside>
         )}

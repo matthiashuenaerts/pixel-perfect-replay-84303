@@ -66,3 +66,8 @@ export function useImageTexture(url: string | undefined): Texture | null {
   }, [url]);
   return texture;
 }
+
+export function viewUrl(view: string): string | undefined {
+  const file = view === "garden" ? "day" : view === "sunset" ? "evening" : `view_${view}`;
+  return skies[`../../assets/env/${file}.jpg.asset.json`]?.url;
+}

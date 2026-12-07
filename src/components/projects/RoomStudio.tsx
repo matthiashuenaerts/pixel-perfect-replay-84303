@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Canvas } from "@react-three/fiber";
 import { ACESFilmicToneMapping } from "three";
-import { Camera, Copy, Download, Expand, Image, Loader2, Pause, Play, Plus, RotateCcw, RotateCw, ScanLine, Trash2, X } from "lucide-react";
+import { Camera, Copy, DoorClosed, DoorOpen, Download, Expand, Image, Loader2, Pause, Play, Plus, RotateCcw, RotateCw, ScanLine, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,9 +15,11 @@ import { appearanceSchema, type Scene, type Room, type Decor } from "@/lib/plann
 import { bounds, edgeGap, itemCenter, resizeEdge, resizePlaced, surfaceHeight, type Edge } from "@/lib/planner/geometry";
 import { DECOR, DECOR_CATEGORIES, decorEntry, type DecorCategory } from "@/lib/planner/decor";
 import { RoomScene, type SurfacePalette } from "./RoomScene";
+import { cabinetName } from "@/lib/planner/cabinet";
+import { openKeys } from "@/lib/planner/cabinet-item";
 import { RenderViewport, type ViewportApi } from "./RenderViewport";
 
-type Props = { scene: Scene; room: Room; materials: Material[]; projectId: string; orgId: string; selected: string[]; readonly: boolean; onChange: (scene: Scene) => void; onSelect: (id: string, add?: boolean) => void; onDropItem: (id: string, p: { x: number; y: number }) => void; onCountertop: (mode: "auto" | "piece") => void; onRotate: (deg: number) => void; onDuplicate: () => void; onRemove: () => void; panel?: "build" | "room" | "decor" | "render" | null };
+type Props = { scene: Scene; room: Room; materials: Material[]; projectId: string; orgId: string; selected: string[]; readonly: boolean; onChange: (scene: Scene) => void; onSelect: (id: string, add?: boolean) => void; onDropItem: (id: string, p: { x: number; y: number }) => void; onCountertop: (mode: "auto" | "piece") => void; onRotate: (deg: number) => void; onDuplicate: () => void; onRemove: () => void; /** Doors and drawers standing open. */ open: string[]; onOpen: (next: string[]) => void; panel?: "build" | "room" | "decor" | "render" | null };
 export function RoomStudio(props: Props) {
   const { scene, room, readonly, onChange } = props;
   const [urls, setUrls] = useState<Record<string, string>>({}), [renderUrls, setRenderUrls] = useState<Record<string, string>>({});
@@ -94,6 +96,14 @@ export function RoomStudio(props: Props) {
       <span className="mr-auto text-sm font-medium">{room.name} <span className="text-muted-foreground">/ {rendering ? `Render · ${progress}/${samples} samples` : "Live 3D"}</span></span>
       <div className="flex gap-1">{([["3d", "3D"], ["top", "Top"], ["front", "Front"]] as const).map(([v, label]) => <Button key={v} size="sm" variant="outline" disabled={rendering} onClick={() => api.current?.view(v)}>{label}</Button>)}</div>
       {!readonly && !rendering && <Button size="sm" variant="outline" title="Detect countertop surfaces" onClick={() => props.onCountertop("auto")}><ScanLine />Countertop</Button>}
+      {!rendering && <div className="flex gap-1">
+        <Button size="sm" variant="outline" title="Open every door and drawer" onClick={() => props.onOpen(openKeys(scene.items.filter((i) => i.roomId === room.id), scene.models))}><DoorOpen />Open All</Button>
+        <Button size="sm" variant="outline" title="Close every door and drawer" onClick={() => props.onOpen([])}><DoorClosed />Close All</Button>
+      </div>}
+      {!rendering && selectedItem && <div className="flex gap-1 rounded-md border border-border px-1">
+        <Button size="icon" variant="ghost" title="Open this cabinet" aria-label="Open this cabinet" onClick={() => props.onOpen([...new Set([...props.open, ...openKeys([selectedItem], scene.models)])])}><DoorOpen /></Button>
+        <Button size="icon" variant="ghost" title="Close this cabinet" aria-label="Close this cabinet" onClick={() => props.onOpen(props.open.filter((key) => !key.startsWith(`${selectedItem.id}:`)))}><DoorClosed /></Button>
+      </div>}
       {!readonly && !rendering && props.selected.length > 0 && <div className="flex gap-1 rounded-md border border-border px-1">
         <Button size="icon" variant="ghost" title="Turn left" aria-label="Turn left" onClick={() => props.onRotate(-90)}><RotateCcw /></Button>
         <Button size="icon" variant="ghost" title="Turn right" aria-label="Turn right" onClick={() => props.onRotate(90)}><RotateCw /></Button>
@@ -111,8 +121,8 @@ export function RoomStudio(props: Props) {
         const id = e.dataTransfer.getData("application/kitchenflow-item"), kind = e.dataTransfer.getData("application/kitchenflow-decor");
         if (id) props.onDropItem(id, p); else if (kind) addDecor(kind, p);
       }}>
-        {palette.sky && <div className="absolute inset-0"><Canvas shadows dpr={[1, 1.5]} gl={{ antialias: true, preserveDrawingBuffer: true, toneMapping: ACESFilmicToneMapping }} camera={{ position: [target[0] + Math.max(3, b.width / 1300), 3.8, target[2] + Math.max(4, b.height / 1000)], fov, near: 0.05, far: 100 }} onPointerMissed={() => props.onSelect("")}>
-          <RoomScene {...props} scene={draft ?? scene} selected={rendering ? [] : props.selected} urls={urls} palette={{ ...palette, light: temperatureColor(appearance.kelvin) }} editable={!readonly && !rendering} onDraft={(next) => { pending.current = next; setDraft(next); }} onCommit={() => { const next = pending.current; pending.current = null; setDraft(null); if (next) onChange(next); }} />
+        {palette.sky && <div className="absolute inset-0"><Canvas shadows dpr={[1, 1.5]} gl={{ antialias: true, stencil: true, preserveDrawingBuffer: true, toneMapping: ACESFilmicToneMapping }} camera={{ position: [target[0] + Math.max(3, b.width / 1300), 3.8, target[2] + Math.max(4, b.height / 1000)], fov, near: 0.05, far: 100 }} onPointerMissed={() => props.onSelect("")}>
+          <RoomScene {...props} scene={draft ?? scene} selected={rendering ? [] : props.selected} urls={urls} palette={{ ...palette, light: temperatureColor(appearance.kelvin) }} editable={!readonly && !rendering} open={props.open} onToggle={(key) => props.onOpen(props.open.includes(key) ? props.open.filter((o) => o !== key) : [...props.open, key])} onDraft={(next) => { pending.current = next; setDraft(next); }} onCommit={() => { const next = pending.current; pending.current = null; setDraft(null); if (next) onChange(next); }} />
           <RenderViewport target={target} rendering={rendering} samples={samples} width={width} fov={fov} onApi={onApi} onProgress={setProgress} onError={onError} onReady={onReady} />
         </Canvas></div>}
         {!ready && <div className="absolute inset-0 flex items-center justify-center bg-card text-muted-foreground"><Loader2 className="mr-2 animate-spin" />Loading room…</div>}
@@ -121,7 +131,7 @@ export function RoomStudio(props: Props) {
       {!showroom && panel && <aside className="order-first max-h-[40dvh] w-full shrink-0 overflow-y-auto border-b border-border bg-background p-3 lg:max-h-none lg:w-64 lg:border-b-0 lg:border-r">
         <Tabs value={panel} onValueChange={setTab}>{props.panel === undefined && <TabsList className="w-full"><TabsTrigger value="build">Build</TabsTrigger><TabsTrigger value="room">Style</TabsTrigger><TabsTrigger value="decor">Decor</TabsTrigger><TabsTrigger value="render">Render</TabsTrigger></TabsList>}
           <TabsContent value="build" className="space-y-3">
-            <p className="text-xs text-muted-foreground">Drag a cabinet from the library into the room. Drag it to move; it turns its back to the wall and locks against its neighbours. Pull the dots to resize.</p>
+            <p className="text-xs text-muted-foreground">Drag a cabinet from the library into the room. Drag it to move; it turns its back to the wall and locks against its neighbours. Pull the dots to resize. Double-click a door or drawer to open it.</p>
             <div className="space-y-2 border-t border-border pt-3">
               <h3 className="text-sm font-medium">Countertop</h3>
               <Button className="w-full" size="sm" disabled={readonly || rendering} onClick={() => props.onCountertop("auto")}><ScanLine />Detect surfaces</Button>
@@ -129,7 +139,7 @@ export function RoomStudio(props: Props) {
               <p className="text-xs text-muted-foreground">Rows that meet in a corner are joined into L and U shapes. Select a piece to extend it.</p>
             </div>
             {selectedItem && <div className="space-y-2 border-t border-border pt-3">
-              <h3 className="text-sm font-medium">{selectedItem.snapshot.name}</h3>
+              <h3 className="text-sm font-medium">{cabinetName(selectedItem)}</h3>
               <div className="grid grid-cols-2 gap-2">{([["w", "Width"], ["d", "Depth"], ["h", "Height"], ["z", "From floor"]] as const).map(([key, label]) => <div key={key}><Label className="text-xs">{label} (mm)</Label><Input type="number" aria-label={label} key={`${selectedItem.id}-${key}-${selectedItem[key]}`} defaultValue={selectedItem[key]} step={10} disabled={readonly || rendering} onBlur={(e) => { const value = Math.round(Number(e.target.value)); if (!Number.isFinite(value) || value === selectedItem[key]) return; if (key === "w") extend("right", value - selectedItem.w); else if (key === "d") extend("front", value - selectedItem.d); else if (key === "h") { if (value > 0) editItem({ ...selectedItem, h: value }); } else if (value >= 0) editItem({ ...selectedItem, z: value }); }} /></div>)}</div>
               {selectedItem.snapshot.mount === "worktop" && <div className="space-y-1">
                 <Label className="text-xs">Extend an edge</Label>

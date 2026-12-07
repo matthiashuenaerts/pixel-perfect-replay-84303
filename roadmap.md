@@ -14,3 +14,5 @@
 - [ ] Check in the signed-in app: drawing sheets and printing, decor showing in the render, workspace layout, path-traced render without white dots, 3D dragging and countertop buttons (not browser-tested, on user request).
 - [ ] Contact/invitation emails — waits on email provider choice.
 - [ ] Real plan prices — waits on user.
+
+- [ ] Cabinet configurator: Dutch names and settings, detailed construction, BLUM LEGRABOX, opening doors/drawers, window views only through windows.

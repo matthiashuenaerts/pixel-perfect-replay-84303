@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Item } from "@/lib/library";
+import { cabinetConfigSchema } from "./cabinet";
 const point = z.object({ x: z.number().finite(), y: z.number().finite() });
 export const wallSchema = z.object({
   id: z.string().uuid(),
@@ -33,6 +34,8 @@ export const featureSchema = z.object({
   rotation: z.number().finite(),
   notes: z.string(),
   photo: z.string().nullable().default(null),
+  /** Outdoor view behind a window: "auto" follows the lighting mood. */
+  view: z.string().max(30).default("auto"),
 });
 const roomSchema = z.object({
   id: z.string().uuid(),
@@ -81,6 +84,8 @@ export const placedSchema = z.object({
   run: z.string(),
   snapshot: snapshotSchema,
   modelId: z.string().uuid().nullable().optional(),
+  /** Detailed construction; absent on cabinets that still follow their library data. */
+  config: cabinetConfigSchema.optional(),
 });
 export const finishModelSchema = z.object({
   id: z.string().uuid(), name: z.string().min(1),
@@ -124,8 +129,14 @@ export const sceneSchema = z.object({
   appearance: appearanceSchema.default(() => appearanceSchema.parse({})),
   cameras: z.array(z.object({ id: z.string().uuid(), name: z.string(), roomId: z.string().uuid(), position: z.tuple([z.number(), z.number(), z.number()]), target: z.tuple([z.number(), z.number(), z.number()]), fov: z.number().min(15).max(100) })).max(50).default([]),
   annotations: z.array(annotationSchema).max(1000).default([]),
+  /** Doors and drawers standing open, as "<cabinet id>:<component id>". */
+  open: z.array(z.string().max(120)).max(5000).default([]),
+  /** Cabinet configurations saved for reuse in this project. */
+  presets: z.array(z.object({ id: z.string().uuid(), name: z.string().min(1).max(120), mount: z.string(), w: z.number().int().positive(), h: z.number().int().positive(), d: z.number().int().positive(), config: cabinetConfigSchema })).max(100).default([]),
   renders: z.array(z.object({ id: z.string().uuid(), name: z.string(), roomId: z.string().uuid(), path: z.string(), createdAt: z.string() })).max(100).default([]),
 });
+/** Outdoor views that can be chosen per window. */
+export const WINDOW_VIEWS: Record<string, string> = { auto: "Automatic (follows the lighting)", garden: "Garden", sunset: "Sunset", street: "Street", landscape: "Landscape", trees: "Trees and park", road: "Country road" };
 export type Point = z.infer<typeof point>;
 export type Wall = z.infer<typeof wallSchema>;
 export type Feature = z.infer<typeof featureSchema>;

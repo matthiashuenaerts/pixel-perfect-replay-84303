@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { cabinetName } from "@/lib/planner/cabinet";
 import { createPortal } from "react-dom";
 import { Download, Files, MousePointer2, MoveUpRight, Printer, Ruler, Trash2, Type } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -163,7 +164,7 @@ const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…`
 function ListArt({ rows, nums, paper }: { rows: Placed[]; nums: Map<string, number>; paper: Paper }) {
   const P = PAPERS[paper], x0 = M + 6, w = P.w - 2 * M - 12, y0 = M + 16, wide = w - 142;
   const cols: [string, number, (i: Placed) => string][] = [
-    ["Pos", 12, (i) => String(nums.get(i.id) ?? "")], ["Description", wide * 0.55, (i) => i.snapshot.name], ["Article", 30, (i) => i.snapshot.sku ?? ""],
+    ["Pos", 12, (i) => String(nums.get(i.id) ?? "")], ["Description", wide * 0.55, (i) => cabinetName(i)], ["Article", 30, (i) => i.snapshot.sku ?? ""],
     ["Width", 16, (i) => String(i.w)], ["Height", 16, (i) => String(i.h)], ["Depth", 16, (i) => String(i.d)], ["Qty", 12, (i) => String(i.quantity)],
     ["Run", 24, (i) => i.run], ["Height off floor", 16, (i) => String(i.z)], ["Notes", wide * 0.45, (i) => i.notes],
   ];

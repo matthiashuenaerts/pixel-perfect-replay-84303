@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { cabinetName } from "@/lib/planner/cabinet";
 import { Stage, Layer, Line, Rect, Text, Group, Circle, Arc } from "react-konva";
 import type Konva from "konva";
 import { Maximize, Minus, Plus } from "lucide-react";
@@ -396,7 +397,7 @@ export default function PlanCanvas(props: Props) {
                   y={5 / view.scale}
                   width={Math.max(20, i.w - 10 / view.scale)}
                   height={Math.max(20, i.d - 10 / view.scale)}
-                  text={`${i.snapshot.sku ?? i.snapshot.name}\n${i.w} × ${i.d}`}
+                  text={`${i.snapshot.sku ?? cabinetName(i)}\n${i.w} × ${i.d}`}
                   fontSize={10 / view.scale}
                   fill={colors.foreground}
                   ellipsis
