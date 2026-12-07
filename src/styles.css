@@ -169,3 +169,20 @@
     letter-spacing: 0;
   }
 }
+
+/* Production drawings: only the sheets reach the printer. */
+.print-sheets {
+  display: none;
+}
+@media print {
+  body:has(> .print-sheets) > :not(.print-sheets) {
+    display: none !important;
+  }
+  .print-sheets {
+    display: block;
+  }
+  .print-sheets svg {
+    display: block;
+    break-after: page;
+  }
+}

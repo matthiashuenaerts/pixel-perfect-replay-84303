@@ -28,6 +28,8 @@ import {
   PanelTop,
   PanelRight,
   ScanLine,
+  FileText,
+  Keyboard,
 } from "lucide-react";
 import Decimal from "decimal.js";
 import { toast } from "sonner";
@@ -54,6 +56,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { CabinetElevation } from "@/components/app/CabinetElevation";
 import { WallElevation } from "./WallElevation";
 import { FinishModels } from "./FinishModels";
+import { Drawings } from "./Drawings";
+import { numbered } from "@/lib/planner/drawing";
+import { decorEntry } from "@/lib/planner/decor";
 import { resolveSlots } from "@/lib/planner/finishes";
 import { supabase } from "@/integrations/supabase/client";
 import { versionsQuery, saveScene, uploadProjectFile, type Project } from "@/lib/projects";
@@ -116,6 +121,7 @@ export function ProjectEditor({ project }: { project: Project }) {
     [saveError, setSaveError] = useState(""),
     [historyOpen, setHistoryOpen] = useState(false),
     [detailsOpen, setDetailsOpen] = useState(false),
+    [keysOpen, setKeysOpen] = useState(false),
     [layout, setLayout] = useState("I");
   const [undo, setUndo] = useState<Scene[]>([]),
     [redo, setRedo] = useState<Scene[]>([]);
@@ -293,10 +299,37 @@ export function ProjectEditor({ project }: { project: Project }) {
       } else if (e.key === "Delete" || e.key === "Backspace") {
         e.preventDefault();
         remove();
+      } else if (mod && e.key.toLowerCase() === "d") {
+        e.preventDefault();
+        duplicateSelection();
       } else if (e.key === "Escape") {
         setTool("select");
         setSelected([]);
-      }
+      } else if (mod || e.altKey) {
+        return;
+      } else if (e.key.startsWith("Arrow") && selected.length) {
+        e.preventDefault();
+        const step = e.shiftKey ? 100 : 10;
+        const dx = e.key === "ArrowLeft" ? -step : e.key === "ArrowRight" ? step : 0,
+          dy = e.key === "ArrowUp" ? -step : e.key === "ArrowDown" ? step : 0;
+        commit({
+          ...scene,
+          items: scene.items.map((i) => (selected.includes(i.id) ? { ...i, x: i.x + dx, y: i.y + dy } : i)),
+          decor: scene.decor.map((d) => (selected.includes(d.id) ? { ...d, x: d.x + dx, y: d.y + dy } : d)),
+        });
+      } else if (e.key.toLowerCase() === "r" && selected.length) {
+        rotateSelection(e.shiftKey ? -90 : 90);
+      } else if (e.key === "1") setView("3d");
+      else if (e.key === "2") setView("plan");
+      else if (e.key === "3") setView("elevation");
+      else if (e.key === "4") setView("drawing");
+      else if (e.key.toLowerCase() === "g") setGrid((v) => !v);
+      else if (e.key.toLowerCase() === "s") setSnap((v) => !v);
+      else if (e.key.toLowerCase() === "v") setTool("select");
+      else if (e.key.toLowerCase() === "w") {
+        setView("plan");
+        setTool("wall");
+      } else if (e.key === "?") setKeysOpen(true);
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
@@ -812,6 +845,8 @@ export function ProjectEditor({ project }: { project: Project }) {
                 onDrop={addLibrary}
               />
             </Suspense>
+          ) : view === "drawing" ? (
+            <Drawings scene={scene} room={room} readonly={!manage} onChange={commit} meta={{ company: org.name, project: project.name, address: project.address ?? "", revision: version }} />
           ) : view === "3d" ? (
             <Suspense fallback={<Skeleton className="h-full w-full" />}><RoomStudio scene={scene} room={room} materials={materials.data ?? []} selected={selected} readonly={!manage} orgId={project.organization_id} projectId={project.id} onChange={commit} onSelect={select} onDropItem={addLibrary} onCountertop={worktops} onRotate={rotateSelection} onDuplicate={duplicateSelection} onRemove={remove} panel={STUDIO_PANEL[tab] ?? null} /></Suspense>
           ) : (
@@ -1210,9 +1245,11 @@ export function ProjectEditor({ project }: { project: Project }) {
   const openTab = (next: WorkTab) => {
     setTab(next);
     if (next === "room") setView("plan");
+    else if (next === "drawings") setView("drawing");
     else if (STUDIO_PANEL[next]) setView("3d");
   };
   const box = bounds(room);
+  const positions = numbered(scene.items, room.id), roomDecor = scene.decor.filter((d) => d.roomId === room.id);
   const editTools = (
     <RibbonGroup label="Edit">
       <RibbonButton label="Undo" icon={Undo2} disabled={!manage || !undo.length} onClick={doUndo} />
@@ -1244,10 +1281,33 @@ export function ProjectEditor({ project }: { project: Project }) {
             </button>
           ))}
         </div>
+        <div className="border-t border-border pt-3">
+          <h3 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">In {room.name}</h3>
+          {activeItems.length === 0 && roomDecor.length === 0 && <p className="text-xs text-muted-foreground">Nothing placed yet. Open Library to add cabinets.</p>}
+          {[...new Set(activeItems.map((i) => i.run))].sort().map((run) => (
+            <div key={run} className="mb-1">
+              <p className="px-2 py-1 text-xs text-muted-foreground">{run || "Loose items"}</p>
+              {activeItems.filter((i) => i.run === run).sort((p, q) => (positions.get(p.id) ?? 0) - (positions.get(q.id) ?? 0)).map((i) => (
+                <button key={i.id} type="button" onClick={(e) => select(i.id, e.shiftKey || e.ctrlKey || e.metaKey)} className={`grid w-full grid-cols-[1.5rem_minmax(0,1fr)_auto] items-baseline gap-1 py-1 pl-4 pr-2 text-left text-xs hover:bg-muted ${selected.includes(i.id) ? "bg-muted font-medium" : ""} ${collisions.has(i.id) ? "text-destructive" : ""}`}>
+                  <span className="tabular-nums text-muted-foreground">{positions.get(i.id)}</span>
+                  <span className="truncate">{i.snapshot.name}</span>
+                  <span className="tabular-nums text-muted-foreground">{i.w}</span>
+                </button>
+              ))}
+            </div>
+          ))}
+          {roomDecor.length > 0 && <p className="px-2 py-1 text-xs text-muted-foreground">Decor</p>}
+          {roomDecor.map((d) => (
+            <button key={d.id} type="button" onClick={(e) => select(d.id, e.shiftKey || e.ctrlKey || e.metaKey)} className={`block w-full truncate py-1 pl-4 pr-2 text-left text-xs hover:bg-muted ${selected.includes(d.id) ? "bg-muted font-medium" : ""}`}>
+              {decorEntry(d.kind)?.label ?? d.kind}
+            </button>
+          ))}
+        </div>
       </div>
     ) : tab === "room" ? roomPanel
     : tab === "library" ? libraryPanel
     : tab === "models" ? <FinishModels scene={scene} materials={materials.data ?? []} selected={selected} readonly={!manage} onChange={commit} />
+    : tab === "drawings" ? null
     : tab === "calc" ? (
       <div className="space-y-2 text-sm">
         <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Items in {room.name}</h3>
@@ -1366,10 +1426,11 @@ export function ProjectEditor({ project }: { project: Project }) {
         {editTools}
         <div className="ml-auto flex">
           <RibbonGroup label="View">
-            {([["3d", "3D", Box], ["plan", "Plan", Ruler], ["elevation", "Elevation", PanelTop]] as const).map(([id, label, icon]) => (
+            {([["3d", "3D", Box], ["plan", "Plan", Ruler], ["elevation", "Elevation", PanelTop], ["drawing", "Sheets", FileText]] as const).map(([id, label, icon]) => (
               <RibbonButton key={id} label={label} icon={icon} active={view === id} onClick={() => setView(id)} />
             ))}
             <RibbonButton label="Properties" icon={PanelRight} active={propsOpen} onClick={() => setPropsOpen((v) => !v)} />
+            <RibbonButton label="Keys" icon={Keyboard} onClick={() => setKeysOpen(true)} />
           </RibbonGroup>
         </div>
       </div>
@@ -1395,7 +1456,7 @@ export function ProjectEditor({ project }: { project: Project }) {
           </aside>
         )}
         <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto bg-card">{viewport}</main>
-        {propsOpen && (
+        {propsOpen && view !== "drawing" && (
           <aside className="hidden w-64 shrink-0 space-y-4 overflow-y-auto border-l border-border bg-background p-3 lg:block" aria-label="Properties">
             {properties}
           </aside>
@@ -1444,16 +1505,45 @@ export function ProjectEditor({ project }: { project: Project }) {
           </div>
         </DialogContent>
       </Dialog>
+      <Dialog open={keysOpen} onOpenChange={setKeysOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Keyboard shortcuts</DialogTitle>
+          </DialogHeader>
+          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-sm">
+            {SHORTCUTS.map(([keys, what]) => (
+              <div key={keys} className="contents">
+                <dt className="font-mono text-xs text-muted-foreground">{keys}</dt>
+                <dd>{what}</dd>
+              </div>
+            ))}
+          </dl>
+        </DialogContent>
+      </Dialog>
       {detailsOpen && (
         <ProjectDetails project={project} manage={manage} onClose={() => setDetailsOpen(false)} />
       )}
     </div>
   );
 }
-type WorkTab = "project" | "room" | "library" | "models" | "build" | "styles" | "decor" | "render" | "calc";
+type WorkTab = "project" | "room" | "library" | "models" | "build" | "styles" | "decor" | "render" | "drawings" | "calc";
+const SHORTCUTS: [string, string][] = [
+  ["1 · 2 · 3 · 4", "3D view, plan, elevation, drawing sheets"],
+  ["Arrow keys", "Nudge the selection 10 mm (hold Shift for 100 mm)"],
+  ["R / Shift+R", "Turn the selection 90° right or left"],
+  ["Ctrl+D", "Duplicate the selection next to itself"],
+  ["Ctrl+C / Ctrl+V", "Copy and paste cabinets"],
+  ["Delete", "Remove the selection"],
+  ["Ctrl+Z / Ctrl+Shift+Z", "Undo and redo"],
+  ["Ctrl+S", "Save now"],
+  ["W", "Draw walls in the plan"],
+  ["V or Esc", "Back to the select tool"],
+  ["G / S", "Grid and snapping on or off"],
+  ["?", "Show this list"],
+];
 const WORK_TABS: [WorkTab, string][] = [
   ["project", "Project"], ["room", "Room"], ["library", "Library"], ["models", "Models"], ["build", "Build"],
-  ["styles", "Styles"], ["decor", "Decor"], ["render", "Render"], ["calc", "Calculation"],
+  ["styles", "Styles"], ["decor", "Decor"], ["render", "Render"], ["drawings", "Drawings"], ["calc", "Calculation"],
 ];
 const STUDIO_PANEL: Partial<Record<WorkTab, "build" | "room" | "decor" | "render">> = { build: "build", styles: "room", decor: "decor", render: "render" };
 function RibbonGroup({ label, children }: { label: string; children: React.ReactNode }) {
