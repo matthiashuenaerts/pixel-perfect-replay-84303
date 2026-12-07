@@ -15,4 +15,5 @@
 - [ ] Contact/invitation emails — waits on email provider choice.
 - [ ] Real plan prices — waits on user.
 
-- [ ] Cabinet configurator: Dutch names and settings, detailed construction, BLUM LEGRABOX, opening doors/drawers, window views only through windows.
+- [x] Cabinet configurator: Dutch names and settings, detailed construction, BLUM LEGRABOX, opening doors/drawers, window views only through windows.
+- [ ] Follow-up: BLUM hardware and interior accessories in the price calculation; cabinet interiors on the production drawings; true pocket-door movement.
