@@ -136,6 +136,14 @@ export const cabinetConfigSchema = z.object({
   finish: z.object({ sheen: z.enum(keys(SHEENS)).default("material"), grain: z.enum(["vertical", "horizontal"]).default("vertical"), edge: z.string().max(20).default("") }).prefault({}),
   /** Colour per component (see ROLES) that replaces the linked material. */
   colors: z.record(z.string(), z.string().max(20)).default({}),
+  /** Per-part overrides, in cabinet-local millimetres, applied to generated geometry. */
+  partOverrides: z.record(z.string(), z.object({
+    pos: z.tuple([z.number().finite(), z.number().finite(), z.number().finite()]).optional(),
+    size: z.tuple([z.number().positive(), z.number().positive(), z.number().positive()]).optional(),
+    ry: z.number().finite().optional(),
+    color: z.string().max(20).optional(),
+    attachment: z.object({ parentPartId: z.string().min(1).max(100), offset: z.tuple([z.number().finite(), z.number().finite(), z.number().finite()]) }).optional(),
+  })).default({}),
 });
 export type CabinetConfig = z.infer<typeof cabinetConfigSchema>;
 export type Zone = z.infer<typeof zoneSchema>;
@@ -300,7 +308,7 @@ export function countComponents(c: CabinetConfig) {
 
 export type Role = "carcass" | "interior" | "shelf" | "back" | "plinth" | "front" | "glass" | "drawer" | "handle" | "metal" | "wire" | "appliance" | "steel" | "wood" | "white" | "dark" | "bottle";
 type V3 = [number, number, number];
-export type Part = { id: string; name: string; role: Role; shape: "box" | "cyl"; size: V3; pos: V3; ry?: number; axis?: "x" | "y" | "z"; round?: boolean; /** Colour for `drawer` parts. */ tint?: string };
+export type Part = { id: string; name: string; role: Role; shape: "box" | "cyl"; size: V3; pos: V3; ry?: number; axis?: "x" | "y" | "z"; round?: boolean; /** Colour for `drawer` parts. */ tint?: string; /** User-selected finish for this individual part. */ color?: string };
 export type Motion = { type: "hinge"; pivot: V3; axis: "x" | "y"; angle: number } | { type: "slide"; by: V3 };
 export type Mover = { id: string; name: string; kind: "door" | "drawer"; motion: Motion; parts: Part[]; children: Mover[]; soft: boolean };
 export type Built = { parts: Part[]; movers: Mover[]; warnings: string[] };
@@ -433,6 +441,27 @@ export function buildCabinet(c: CabinetConfig, dims: Dims, o: BuildOptions): Bui
   };
   const bottomY = pl + (k.bottomPanel ? k.bottom : 0), topY = h - (k.topPanel === "none" ? 0 : k.top), clearDepth = d - (k.backPanel ? k.back : 0);
   const L = c.shape === "L" || c.shape === "diagonal", leg = L ? Math.min(cornerLeg(c, dims, o.mount), w - 100, d - 100) : 0;
+  const finish = (result: Built): Built => {
+    const part = (p: Part): Part => {
+      const override = c.partOverrides[p.id];
+      return override ? { ...p, ...(override.pos ? { pos: override.pos as V3 } : {}), ...(override.size ? { size: override.size as V3 } : {}), ...(override.ry !== undefined ? { ry: override.ry } : {}), ...(override.color ? { color: override.color } : {}) } : p;
+    };
+    const prepared: Part[] = [...result.parts.map(part)];
+    const collect = (rows: Mover[]): void => { rows.forEach((m) => { prepared.push(...m.parts.map(part)); collect(m.children); }); };
+    collect(result.movers);
+    const byId = new Map(prepared.map((p) => [p.id, p])), resolved = new Map<string, Part>(), visiting = new Set<string>();
+    const resolve = (id: string): Part => {
+      const cached = resolved.get(id); if (cached) return cached;
+      const current = byId.get(id); if (!current) throw new Error(`Unknown cabinet part: ${id}`);
+      if (visiting.has(id)) return current;
+      visiting.add(id);
+      const attachment = c.partOverrides[id]?.attachment, parent = attachment && byId.has(attachment.parentPartId) ? resolve(attachment.parentPartId) : undefined;
+      const next = parent && attachment ? { ...current, pos: [parent.pos[0] + attachment.offset[0], parent.pos[1] + attachment.offset[1], parent.pos[2] + attachment.offset[2]] as V3 } : current;
+      visiting.delete(id); resolved.set(id, next); return next;
+    };
+    const mover = (m: Mover): Mover => ({ ...m, parts: m.parts.map((p) => resolve(p.id)), children: m.children.map(mover) });
+    return { ...result, parts: result.parts.map((p) => resolve(p.id)), movers: result.movers.map(mover) };
+  };
 
   /* carcass */
   if (L) {
@@ -467,7 +496,7 @@ export function buildCabinet(c: CabinetConfig, dims: Dims, o: BuildOptions): Bui
       parts.push(cyl(`acc-${a.id}-p`, "Carrousel-as", "metal", 25, topY - bottomY, [cx, (topY + bottomY) / 2, cx]));
       for (const [i, f] of [0.04, 0.5].entries()) parts.push(cyl(`acc-${a.id}-${i}`, "Draaiplateau", "white", dia, 16, [cx, bottomY + (topY - bottomY) * f + 8 + a.y, cx]));
     }
-    return { parts, movers, warnings };
+    return finish({ parts, movers, warnings });
   }
 
   const blind = c.shape === "blind_left" || c.shape === "blind_right" ? Math.min(c.corner || Math.round(w / 2), w - 150) : 0;
@@ -582,7 +611,7 @@ export function buildCabinet(c: CabinetConfig, dims: Dims, o: BuildOptions): Bui
       movers.push(m);
     }
   }
-  return { parts, movers, warnings };
+  return finish({ parts, movers, warnings });
 }
 /** Every component that can be opened, nested leaves excluded (they follow their door). */
 export const moverKeys = (itemId: string, built: Built) => built.movers.map((m) => `${itemId}:${m.id}`);

@@ -1,8 +1,10 @@
-import { Suspense, useEffect, useMemo, useRef } from "react";
+import { Component, Suspense, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
-import { Environment, Lightformer, useGLTF } from "@react-three/drei";
+import { Environment, Html, Lightformer, Line, useGLTF } from "@react-three/drei";
+import { DoorClosed, DoorOpen, Pencil, SlidersHorizontal } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
-import { AlwaysStencilFunc, EqualStencilFunc, ReplaceStencilOp, BackSide, Box3, BufferAttribute, BufferGeometry, CanvasTexture, DoubleSide, Mesh, MeshStandardMaterial, Plane, RepeatWrapping, Shape, SRGBColorSpace, TextureLoader, Vector3, type Group, type InterleavedBufferAttribute, type Ray, type Texture } from "three";
+import { AlwaysStencilFunc, EqualStencilFunc, ReplaceStencilOp, BackSide, Box3, BufferAttribute, BufferGeometry, CanvasTexture, DoubleSide, Mesh, MeshStandardMaterial, OrthographicCamera, PerspectiveCamera, Plane, RepeatWrapping, Shape, SRGBColorSpace, TextureLoader, Vector3, type Group, type InterleavedBufferAttribute, type Ray, type Texture } from "three";
 import type { Material } from "@/lib/library";
 import type { Scene, Room, Placed, Decor } from "@/lib/planner/model";
 import { bounds, distance, projectOnWall, resizePlaced, snapGrid, snapPlacement, surfaceHeight, type Edge } from "@/lib/planner/geometry";
@@ -24,7 +26,47 @@ export type SceneProps = {
   /** Doors and drawers standing open ("<cabinet id>:<component id>"); double-click toggles one. */
   open: string[];
   onToggle: (key: string) => void;
+    onOpenSelected?: () => void;
+    onCloseSelected?: () => void;
+    onShowProperties?: () => void;
+  isolatedItemId?: string | null;
+  selectedComponent?: string | null;
+  exploded?: boolean;
+  sectionView?: boolean;
+  measureMode?: boolean;
+  measurePoints?: [number, number, number][];
+  measureHoverPoints?: [number, number, number][];
+  measureDepthIndex?: number;
+  moveSelectMode?: boolean;
+  movePickMode?: boolean;
+  moveTargetMode?: boolean;
+  moveTargetPoints?: [number, number, number][];
+  wireframeMode?: boolean;
+  parallelView?: boolean;
+  axisLocks?: { x: boolean; y: boolean; z: boolean };
+  onMeasurePoint?: (point: [number, number, number]) => void;
+  onMeasureHover?: (points: [number, number, number][], cursor: [number, number]) => void;
+  onMoveGrabPoint?: (point: [number, number, number]) => void;
+  onMoveTargetPoint?: () => void;
+  onMoveItemSelected?: (itemId: string) => void;
+  onSelectComponent?: (partId: string, edit: boolean) => void;
+  onMoveComponent?: (cabinetId: string, partId: string, pos: [number, number, number]) => void;
+  onCommitComponent?: () => void;
+  onIsolate?: (itemId: string) => void;
 };
+
+/** React Suspense handles pending loads, but unavailable hosted assets also need render fallbacks. */
+class SceneAssetErrorBoundary extends Component<{ fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  override render() {
+    return this.state.failed ? this.props.fallback : this.props.children;
+  }
+}
 
 const UP = new Vector3(0, 1, 0);
 function useSurface(material: Material | undefined, fallback: string, urls: Record<string, string>, size: [number, number] = [1, 1], look: { roughness: number; metalness: number } = { roughness: 0.6, metalness: 0 }, /** Fixed sheen that replaces the material's own gloss. */ sheen?: number, /** Grain runs horizontally. */ turn = false) {
@@ -116,12 +158,24 @@ function Handle({ position, axis, arrow, color, onStart, onMove, onEnd }: { posi
   </mesh>;
 }
 
+function MeasureMarker({ point, color, pixels }: { point: [number, number, number]; color: string; pixels: number }) {
+  const marker = useRef<Mesh>(null), { camera, size } = useThree();
+  const worldSize = () => camera instanceof PerspectiveCamera
+    ? 2 * camera.position.distanceTo(new Vector3(...point)) * Math.tan(camera.fov * Math.PI / 360) * pixels / size.height
+    : camera instanceof OrthographicCamera ? (camera.top - camera.bottom) * pixels / (camera.zoom * size.height) : 0.02;
+  useFrame(() => { marker.current?.scale.setScalar(worldSize()); });
+  return <mesh ref={marker} position={point} scale={worldSize()} renderOrder={31} userData={{ helper: true }} raycast={() => null}>
+    <sphereGeometry args={[0.5, 16, 12]} />
+    <meshBasicMaterial color={color} depthTest={false} depthWrite={false} />
+  </mesh>;
+}
+
 /* ---------- cabinets ---------- */
 
-function Panel({ position, size, material, round = 0, turn = 0, shadow = true }: { position: [number, number, number]; size: [number, number, number]; material: MeshStandardMaterial; /** Edge radius (m): eased edges catch the light like real fronts. */ round?: number; turn?: number; shadow?: boolean }) {
+function Panel({ position, size, material, round = 0, turn = 0, shadow = true, wireColor }: { position: [number, number, number]; size: [number, number, number]; material: MeshStandardMaterial; /** Edge radius (m): eased edges catch the light like real fronts. */ round?: number; turn?: number; shadow?: boolean; wireColor?: string | undefined }) {
   const eased = useMemo(() => (round > 0 && Math.min(size[0], size[1], size[2]) > round * 3 ? new RoundedBoxGeometry(size[0], size[1], size[2], 2, round) : null), [size[0], size[1], size[2], round]);
   useEffect(() => () => eased?.dispose(), [eased]);
-  return <mesh position={position} rotation-y={turn} castShadow={shadow} receiveShadow material={material} {...(eased ? { geometry: eased } : {})}>{!eased && <boxGeometry args={size} />}</mesh>;
+  return <mesh position={position} rotation-y={turn} castShadow={shadow} receiveShadow {...(eased ? { geometry: eased } : {})}>{!eased && <boxGeometry args={size} />}{wireColor ? <meshBasicMaterial color={wireColor} wireframe /> : <primitive object={material} attach="material" />}</mesh>;
 }
 /** Materials shared by every cabinet for hardware, glass and contents. */
 const SHARED: Partial<Record<Role, MeshStandardMaterial>> = {};
@@ -136,18 +190,36 @@ function shared(role: Role): MeshStandardMaterial | undefined {
 }
 const tints = new Map<string, MeshStandardMaterial>();
 const tinted = (hex: string) => { let m = tints.get(hex); if (!m) { m = new MeshStandardMaterial({ color: hex, roughness: 0.42, metalness: 0.75 }); tints.set(hex, m); } return m; };
+const componentFinishes = new Map<string, MeshStandardMaterial>();
+const componentFinish = (part: Part) => {
+  const key = `${part.role}:${part.color}`;
+  let m = componentFinishes.get(key);
+  if (!m) { m = new MeshStandardMaterial({ color: part.color ?? "#d8d5cf", roughness: part.role === "metal" || part.role === "steel" ? 0.35 : 0.65, metalness: part.role === "metal" || part.role === "steel" ? 0.7 : 0 }); componentFinishes.set(key, m); }
+  return m;
+};
 type Mats = (part: Part) => MeshStandardMaterial;
+const WIREFRAME_COLORS: Record<Role, string> = {
+  carcass: "#22d3ee", interior: "#4ade80", shelf: "#a3e635", back: "#60a5fa", plinth: "#fb7185", front: "#fb923c", glass: "#38bdf8", drawer: "#c084fc", handle: "#facc15", metal: "#eab308", wire: "#e2e8f0", appliance: "#818cf8", steel: "#94a3b8", wood: "#84cc16", white: "#f8fafc", dark: "#f472b6", bottle: "#34d399",
+};
 
-function PartMesh({ part, mats }: { part: Part; mats: Mats }) {
-  const material = mats(part), pos: [number, number, number] = [part.pos[0] / 1000, part.pos[1] / 1000, part.pos[2] / 1000], ry = part.ry ?? 0;
-  if (part.shape === "cyl") {
-    const r = part.size[0] / 2000;
-    return <mesh position={pos} rotation={part.axis === "x" ? [0, ry, Math.PI / 2] : part.axis === "z" ? [Math.PI / 2, ry, 0, "YXZ"] : [0, ry, 0]} castShadow material={material}><cylinderGeometry args={[r, r, part.size[1] / 1000, 20]} /></mesh>;
-  }
-  return <Panel position={pos} size={[Math.max(0.001, part.size[0] / 1000), Math.max(0.001, part.size[1] / 1000), Math.max(0.001, part.size[2] / 1000)]} material={material} round={part.round ? 0.0015 : 0} turn={ry} shadow={part.role !== "glass"} />;
+function PartMesh({ part, mats, cabinetId, cabinetCenter, explodeFactor = 0, editable = false, selected = false, measureMode = false, movePickMode = false, sectionView = false, wireframeMode = false, axisLocks, onSelect, onMove, onCommit, onMeasurePoint, onMoveGrabPoint }: { part: Part; mats: Mats; cabinetId: string; cabinetCenter: [number, number, number]; explodeFactor?: number; editable?: boolean; selected?: boolean; measureMode?: boolean; movePickMode?: boolean; sectionView?: boolean; wireframeMode?: boolean; axisLocks?: { x: boolean; y: boolean; z: boolean }; onSelect?: (partId: string, edit: boolean) => void; onMove?: (cabinetId: string, partId: string, pos: [number, number, number]) => void; onCommit?: () => void; onMeasurePoint?: (point: [number, number, number]) => void; onMoveGrabPoint?: (point: [number, number, number]) => void }) {
+  const material = mats(part), pos: [number, number, number] = [0, 1, 2].map((axis) => (part.pos[axis]! + (part.pos[axis]! - cabinetCenter[axis]!) * explodeFactor) / 1000) as [number, number, number], ry = part.ry ?? 0;
+  const wireColor = WIREFRAME_COLORS[part.role];
+  const size: [number, number, number] = [Math.max(0.001, part.size[0] / 1000), Math.max(0.001, part.size[1] / 1000), Math.max(0.001, part.size[2] / 1000)];
+  const select = editable && onSelect ? { onClick: (e: ThreeEvent<MouseEvent>) => { e.stopPropagation(); if (movePickMode) onMoveGrabPoint?.(e.point.toArray() as [number, number, number]); else if (measureMode) onMeasurePoint?.(e.point.toArray() as [number, number, number]); else onSelect(part.id, false); }, onDoubleClick: (e: ThreeEvent<MouseEvent>) => { e.stopPropagation(); if (movePickMode) onMoveGrabPoint?.(e.point.toArray() as [number, number, number]); else if (measureMode) onMeasurePoint?.(e.point.toArray() as [number, number, number]); else onSelect(part.id, true); } } : {};
+  const drag = useDrag(editable && selected && !!onMove && !measureMode,
+    (e) => { const parent = e.eventObject.parent, origin = parent ? parent.worldToLocal(e.point.clone()) : e.point.clone(); return { parent, origin, plane: new Plane(UP, -e.point.y), start: part.pos }; },
+    (s, e) => { const point = e.ray.intersectPlane(s.plane, new Vector3()); if (!point) return; const local = s.parent ? s.parent.worldToLocal(point) : point; onMove?.(cabinetId, part.id, [snapGrid(s.start[0] + (axisLocks?.x ? 0 : (local.x - s.origin.x) * 1000), 10), snapGrid(s.start[1] + (axisLocks?.y ? 0 : (local.y - s.origin.y) * 1000), 10), snapGrid(s.start[2] + (axisLocks?.z ? 0 : (local.z - s.origin.z) * 1000), 10)]); },
+    () => onCommit?.());
+  if (sectionView && (part.role === "front" || part.role === "glass")) return null;
+  return <group position={pos} rotation-y={ry} {...drag} {...select}>
+    {part.shape === "cyl" ? <mesh rotation={part.axis === "x" ? [0, 0, Math.PI / 2] : part.axis === "z" ? [Math.PI / 2, 0, 0, "YXZ"] : [0, 0, 0]} castShadow>{<cylinderGeometry args={[part.size[0] / 2000, part.size[0] / 2000, part.size[1] / 1000, 20]} />}{wireframeMode ? <meshBasicMaterial color={wireColor} wireframe /> : <primitive object={material} attach="material" />}</mesh>
+      : <Panel position={[0, 0, 0]} size={size} material={material} round={part.round ? 0.0015 : 0} shadow={part.role !== "glass"} wireColor={wireframeMode ? wireColor : undefined} />}
+    {selected && <mesh userData={{ helper: true }} raycast={() => null}><boxGeometry args={size.map((v) => v + 0.008) as [number, number, number]} /><meshBasicMaterial color="#f97316" wireframe depthTest={false} transparent /></mesh>}
+  </group>;
 }
 /** A door, flap or drawer: swings about its real hinge line or slides on its runners, easing into place. */
-function Moving({ mover, open, mats, onToggle }: { mover: Mover; open: boolean; mats: Mats; onToggle?: () => void }) {
+function Moving({ mover, open, mats, cabinetId, cabinetCenter, explodeFactor = 0, editable = false, selectedComponent, measureMode = false, movePickMode = false, sectionView = false, wireframeMode = false, axisLocks, onSelectComponent, onMoveComponent, onCommitComponent, onMeasurePoint, onMoveGrabPoint }: { mover: Mover; open: boolean; mats: Mats; cabinetId: string; cabinetCenter: [number, number, number]; explodeFactor?: number; editable?: boolean; selectedComponent?: string | null; measureMode?: boolean; movePickMode?: boolean; sectionView?: boolean; wireframeMode?: boolean; axisLocks?: { x: boolean; y: boolean; z: boolean }; onSelectComponent?: (partId: string, edit: boolean) => void; onMoveComponent?: (cabinetId: string, partId: string, pos: [number, number, number]) => void; onCommitComponent?: () => void; onMeasurePoint?: (point: [number, number, number]) => void; onMoveGrabPoint?: (point: [number, number, number]) => void }) {
   const ref = useRef<Group>(null), t = useRef(open ? 1 : 0);
   const m = mover.motion;
   useFrame((_, dt) => {
@@ -160,16 +232,15 @@ function Moving({ mover, open, mats, onToggle }: { mover: Mover; open: boolean; 
     else g.position.set(m.by[0] / 1000 * k, m.by[1] / 1000 * k, m.by[2] / 1000 * k);
   });
   const content = <>
-    {mover.parts.map((p) => <PartMesh key={p.id} part={p} mats={mats} />)}
-    {mover.children.map((c) => <Moving key={c.id} mover={c} open={open} mats={mats} />)}
+    {mover.parts.map((p) => <PartMesh key={p.id} part={p} mats={mats} cabinetId={cabinetId} cabinetCenter={cabinetCenter} explodeFactor={explodeFactor} editable={editable} selected={selectedComponent === p.id} measureMode={measureMode} movePickMode={movePickMode} sectionView={sectionView} wireframeMode={wireframeMode} axisLocks={axisLocks} onSelect={onSelectComponent} onMove={onMoveComponent} onCommit={onCommitComponent} onMeasurePoint={onMeasurePoint} onMoveGrabPoint={onMoveGrabPoint} />)}
+    {mover.children.map((c) => <Moving key={c.id} mover={c} open={open} mats={mats} cabinetId={cabinetId} cabinetCenter={cabinetCenter} explodeFactor={explodeFactor} editable={editable} selectedComponent={selectedComponent} measureMode={measureMode} movePickMode={movePickMode} sectionView={sectionView} wireframeMode={wireframeMode} axisLocks={axisLocks} onSelectComponent={onSelectComponent} onMoveComponent={onMoveComponent} onCommitComponent={onCommitComponent} onMeasurePoint={onMeasurePoint} onMoveGrabPoint={onMoveGrabPoint} />)}
   </>;
-  const toggle = onToggle ? { onDoubleClick: (e: ThreeEvent<MouseEvent>) => { e.stopPropagation(); onToggle(); } } : {};
-  if (m.type === "slide") return <group ref={ref} {...toggle}>{content}</group>;
+  if (m.type === "slide") return <group ref={ref}>{content}</group>;
   const pivot: [number, number, number] = [m.pivot[0] / 1000, m.pivot[1] / 1000, m.pivot[2] / 1000];
-  return <group position={pivot} {...toggle}><group ref={ref}><group position={[-pivot[0], -pivot[1], -pivot[2]]}>{content}</group></group></group>;
+  return <group position={pivot}><group ref={ref}><group position={[-pivot[0], -pivot[1], -pivot[2]]}>{content}</group></group></group>;
 }
 
-function Cabinet({ item, scene, room, materials, urls, palette, selected, editable, onSelect, onDraft, onCommit, open, onToggle }: SceneProps & { item: Placed }) {
+function Cabinet({ item, scene, room, materials, urls, palette, selected, editable, onSelect, onDraft, onCommit, open, isolatedItemId, selectedComponent, exploded, measureMode, moveSelectMode, movePickMode, moveTargetMode, sectionView, wireframeMode, axisLocks, onMeasurePoint, onMoveGrabPoint, onMoveTargetPoint, onMoveItemSelected, onSelectComponent, onMoveComponent, onCommitComponent, onIsolate, onOpenSelected, onCloseSelected, onShowProperties }: SceneProps & { item: Placed }) {
   const slots = resolveSlots(item, scene.models);
   const get = (slot: string) => materials.find((m) => m.id === slots[slot]);
   const [w, h, d] = [item.w / 1000, item.h / 1000, item.d / 1000];
@@ -192,36 +263,50 @@ function Cabinet({ item, scene, room, materials, urls, palette, selected, editab
   useEffect(() => () => { Object.values(own).forEach((m) => m.dispose()); }, [own]);
   const mats: Mats = (part) => {
     if (part.tint) return tinted(part.tint);
+    if (part.color) return componentFinish(part);
     const custom = own[part.role === "handle" ? "handle" : part.role]; if (custom) return custom;
     return shared(part.role) ?? ({ carcass: body, interior: own["carcass"] && !get("interior") ? own["carcass"] : inside, shelf: own["interior"] ?? shelf, back: own["interior"] ?? back, plinth: own["front"] ?? plinth, front, handle } as Partial<Record<Role, MeshStandardMaterial>>)[part.role] ?? body;
   };
   const isSelected = selected.includes(item.id), single = isSelected && selected.length === 1;
 
-  const origin = useRef<{ item: Placed; base: Scene } | null>(null);
+  const origin = useRef<{ item: Placed; base: Scene; group: Placed[] } | null>(null);
   const apply = (next: Placed) => { const o = origin.current; if (o) onDraft({ ...o.base, items: o.base.items.map((i) => (i.id === next.id ? next : i)) }); };
-  const drag = useDrag(editable,
-    (e) => { onSelect(item.id, e.shiftKey); origin.current = { item, base: scene }; return { plane: new Plane(UP, -e.point.y), grab: e.point.clone() }; },
+  const drag = useDrag(editable && isSelected && !isolatedItemId && !item.locked && !measureMode,
+    (e) => { const group = selected.length > 1 ? scene.items.filter((i) => i.roomId === room.id && !i.hidden && !i.locked && selected.includes(i.id)) : [item]; origin.current = { item, base: scene, group }; return { plane: new Plane(UP, -e.point.y), grab: e.point.clone(), group }; },
     (s, e) => {
       const o = origin.current, p = e.ray.intersectPlane(s.plane, new Vector3()); if (!o || !p) return;
-      const moved = { ...o.item, x: o.item.x + (p.x - s.grab.x) * 1000, y: o.item.y + (p.z - s.grab.z) * 1000 };
-      apply(worktop ? { ...moved, x: snapGrid(moved.x, 10), y: snapGrid(moved.y, 10) } : snapPlacement(moved, room, o.base.items, 160));
+      const dx = axisLocks?.x ? 0 : (p.x - s.grab.x) * 1000, dy = axisLocks?.y ? 0 : (p.z - s.grab.z) * 1000, selectedIds = new Set(s.group.map((i) => i.id));
+      const external = o.base.items.filter((i) => !selectedIds.has(i.id));
+      const anchor = s.group[0]; if (!anchor) return;
+      const candidate = { ...anchor, x: anchor.x + dx, y: anchor.y + dy };
+      const snapped = anchor.snapshot.mount === "worktop" ? { ...candidate, x: snapGrid(candidate.x, 10), y: snapGrid(candidate.y, 10) } : snapPlacement(candidate, room, external, 160);
+      const actualX = snapped.x - anchor.x, actualY = snapped.y - anchor.y;
+      const moved = s.group.map((source) => source.id === anchor.id ? snapped : { ...source, x: source.x + actualX, y: source.y + actualY });
+      const byId = new Map(moved.map((i) => [i.id, i]));
+      onDraft({ ...o.base, items: o.base.items.map((i) => byId.get(i.id) ?? i) });
     }, onCommit);
-  const start = () => { origin.current = { item, base: scene }; };
+  const start = () => { origin.current = { item, base: scene, group: [item] }; };
   const edge = (which: Edge) => (mm: number) => { const o = origin.current; if (o) apply(resizePlaced(o.item, which, mm, room)); };
-  const lift = (mm: number) => { const o = origin.current; if (o) apply({ ...o.item, z: Math.max(0, snapGrid(o.item.z + mm, 10)) }); };
+  const lift = (mm: number) => { const o = origin.current; if (o && !axisLocks?.z) apply({ ...o.item, z: Math.max(0, snapGrid(o.item.z + mm, 10)) }); };
   const raise = (mm: number) => { const o = origin.current; if (!o) return; const s = o.item.snapshot, step = Math.max(1, s.height_step), [lo, hi] = o.item.config ? LIMITS.h : [Math.min(s.height_min, s.height_max), Math.max(s.height_max, s.height_min)]; apply({ ...o.item, h: Math.max(lo, Math.min(hi, Math.round((o.item.h + mm) / step) * step)) }); };
 
-  return <group position={[item.x / 1000, item.z / 1000, item.y / 1000]} rotation-y={-item.rotation * Math.PI / 180} {...drag} {...(editable ? {} : { onClick: (e: ThreeEvent<MouseEvent>) => { e.stopPropagation(); onSelect(item.id); } })}>
-    {!built ? <Panel size={[w, h, d]} position={[w / 2, h / 2, d / 2]} material={worktop ? top : front} round={worktop ? 0.003 : 0} /> : <>
-      {built.parts.map((p) => <PartMesh key={p.id} part={p} mats={mats} />)}
-      {built.movers.map((m) => { const key = `${item.id}:${m.id}`; return <Moving key={m.id} mover={m} open={open.includes(key)} mats={mats} onToggle={() => onToggle(key)} />; })}
+  const componentEditable = editable && isolatedItemId === item.id && !item.locked;
+  const selectComponent = (partId: string, edit: boolean) => onSelectComponent?.(partId, edit);
+  const cabinetCenter: [number, number, number] = [item.w / 2, item.h / 2, item.d / 2], explodeFactor = exploded ? 0.6 : 0;
+  return <group position={[item.x / 1000, item.z / 1000, item.y / 1000]} rotation-y={-item.rotation * Math.PI / 180} {...drag}
+    userData={{ placedItemId: item.id }}
+    onClick={(e: ThreeEvent<MouseEvent>) => { e.stopPropagation(); if (moveSelectMode) onMoveItemSelected?.(item.id); else if (movePickMode) onMoveGrabPoint?.(e.point.toArray() as [number, number, number]); else if (moveTargetMode) onMoveTargetPoint?.(); else if (measureMode) onMeasurePoint?.(e.point.toArray() as [number, number, number]); else onSelect(item.id, e.shiftKey); }}
+    onDoubleClick={(e: ThreeEvent<MouseEvent>) => { e.stopPropagation(); if (moveSelectMode) onMoveItemSelected?.(item.id); else if (movePickMode) onMoveGrabPoint?.(e.point.toArray() as [number, number, number]); else if (!moveTargetMode && measureMode) onMeasurePoint?.(e.point.toArray() as [number, number, number]); else if (!moveTargetMode && !isolatedItemId && !worktop) onIsolate?.(item.id); }}>
+    {!built ? <Panel size={[w, h, d]} position={[w / 2, h / 2, d / 2]} material={worktop ? top : front} round={worktop ? 0.003 : 0} wireColor={wireframeMode ? WIREFRAME_COLORS.front : undefined} /> : <>
+      {built.parts.map((p) => <PartMesh key={p.id} part={p} mats={mats} cabinetId={item.id} cabinetCenter={cabinetCenter} explodeFactor={explodeFactor} editable={componentEditable} selected={selectedComponent === p.id} measureMode={!!measureMode} movePickMode={!!movePickMode} sectionView={sectionView} wireframeMode={wireframeMode} axisLocks={axisLocks} onSelect={selectComponent} onMove={onMoveComponent} onCommit={onCommitComponent} onMeasurePoint={onMeasurePoint} onMoveGrabPoint={onMoveGrabPoint} />)}
+      {built.movers.map((m) => <Moving key={m.id} mover={m} open={open.includes(`${item.id}:${m.id}`)} mats={mats} cabinetId={item.id} cabinetCenter={cabinetCenter} explodeFactor={explodeFactor} editable={componentEditable} selectedComponent={selectedComponent} measureMode={!!measureMode} movePickMode={!!movePickMode} sectionView={sectionView} wireframeMode={wireframeMode} axisLocks={axisLocks} onSelectComponent={selectComponent} onMoveComponent={onMoveComponent} onCommitComponent={onCommitComponent} onMeasurePoint={onMeasurePoint} onMoveGrabPoint={onMoveGrabPoint} />)}
       {scene.appearance.underCabinet && mount === "wall" && <>
         <mesh position={[w / 2, -0.004, d - 0.05]}><boxGeometry args={[w - 0.04, 0.006, 0.014]} /><meshStandardMaterial color={palette.light} emissive={palette.light} emissiveIntensity={4} /></mesh>
         <pointLight position={[w / 2, -0.06, d / 2]} color={palette.light} intensity={1.2 * scene.appearance.intensity} distance={2} decay={2} />
       </>}
     </>}
-    {isSelected && <mesh position={[w / 2, h / 2, d / 2]} userData={{ helper: true }} raycast={() => null}><boxGeometry args={[w + 0.014, h + 0.014, d + 0.014]} /><meshBasicMaterial wireframe color={palette.front} /></mesh>}
-    {single && editable && <>
+    {isSelected && <mesh position={[w / 2, h / 2, d / 2]} userData={{ helper: true }} raycast={() => null}><boxGeometry args={[w + 0.014, h + 0.014, d + 0.014]} /><meshBasicMaterial wireframe color="#f97316" depthTest={false} /></mesh>}
+    {single && editable && !item.locked && !measureMode && <>
       <Handle position={[w + 0.04, h / 2, d / 2]} axis={[1, 0, 0]} color={palette.front} onStart={start} onMove={edge("right")} onEnd={onCommit} />
       <Handle position={[-0.04, h / 2, d / 2]} axis={[-1, 0, 0]} color={palette.front} onStart={start} onMove={edge("left")} onEnd={onCommit} />
       <Handle position={[w / 2, h / 2, d + 0.06]} axis={[0, 0, 1]} color={palette.front} onStart={start} onMove={edge("front")} onEnd={onCommit} />
@@ -229,6 +314,12 @@ function Cabinet({ item, scene, room, materials, urls, palette, selected, editab
       {!worktop && <Handle position={[w / 2, h + 0.04, d / 2]} axis={[0, 1, 0]} color={palette.front} onStart={start} onMove={raise} onEnd={onCommit} />}
       {mount !== "floor" && mount !== "tall" && <Handle arrow position={[w / 2, h + 0.22, d / 2]} axis={[0, 1, 0]} color={palette.handle} onStart={start} onMove={lift} onEnd={onCommit} />}
     </>}
+    {single && editable && !measureMode && !moveSelectMode && !movePickMode && !moveTargetMode && !isolatedItemId && <Html position={[w / 2, h / 2, d / 2]} center zIndexRange={[30, 0]}><div className="flex items-center gap-1 rounded-xl border border-border/70 bg-background/95 p-1 shadow-xl backdrop-blur" onPointerDown={(event) => event.stopPropagation()}>
+      <Button type="button" size="icon" variant="ghost" className="size-8" title="Open cabinet" aria-label="Open cabinet" onClick={(event) => { event.stopPropagation(); onOpenSelected?.(); }}><DoorOpen className="size-4" /></Button>
+      <Button type="button" size="icon" variant="ghost" className="size-8" title="Close cabinet" aria-label="Close cabinet" onClick={(event) => { event.stopPropagation(); onCloseSelected?.(); }}><DoorClosed className="size-4" /></Button>
+      <Button type="button" size="icon" variant="ghost" className="size-8" title="Show properties" aria-label="Show properties" onClick={(event) => { event.stopPropagation(); onShowProperties?.(); }}><SlidersHorizontal className="size-4" /></Button>
+      <Button type="button" size="icon" variant="ghost" className="size-8" title="Edit cabinet" aria-label="Edit cabinet" onClick={(event) => { event.stopPropagation(); onIsolate?.(item.id); }}><Pencil className="size-4" /></Button>
+    </div></Html>}
   </group>;
 }
 
@@ -255,7 +346,7 @@ function plainGeometry(source: BufferGeometry): BufferGeometry {
   return out;
 }
 /** One solid stretch of wall; the finish continues unbroken across neighbouring stretches. */
-function WallPiece({ x, y, w, h, thick, kind, color }: { x: number; y: number; w: number; h: number; thick: number; kind: Scene["appearance"]["wall"]; color: string }) {
+function WallPiece({ x, y, w, h, thick, kind, color, wireframeMode = false }: { x: number; y: number; w: number; h: number; thick: number; kind: Scene["appearance"]["wall"]; color: string; wireframeMode?: boolean }) {
   const map = useMemo(() => {
     const t = surfaceTexture(kind, color), size = SURFACE_SIZE[kind];
     t.repeat.set(w / size, h / size); t.offset.set((x - w / 2) / size, (y - h / 2) / size); return t;
@@ -264,7 +355,7 @@ function WallPiece({ x, y, w, h, thick, kind, color }: { x: number; y: number; w
   const look = WALL_LOOK[kind];
   const pbr = usePbr(WALL_SET[kind], [w, h], [x - w / 2, y - h / 2]);
   const relief = kind === "paint" ? 0.18 : kind === "brick" ? 1.2 : 0.7;
-  return <mesh position={[x, y, 0]} castShadow receiveShadow><boxGeometry args={[w, h, thick]} />{pbr
+  return <mesh position={[x, y, 0]} castShadow receiveShadow><boxGeometry args={[w, h, thick]} />{wireframeMode ? <meshBasicMaterial color="#38bdf8" wireframe /> : pbr
     ? <meshStandardMaterial key={`photo-${kind}`} color={color} map={kind === "paint" ? null : pbr.map} normalMap={pbr.normalMap} normalScale={[relief, relief]} roughnessMap={pbr.roughnessMap} roughness={1} envMapIntensity={0.5} />
     : <meshStandardMaterial key="drawn" map={map} bumpMap={look.bump ? map : null} bumpScale={look.bump} roughness={look.roughness} />}</mesh>;
 }
@@ -314,7 +405,7 @@ function DoorUnit({ fw, fh, thick, trim, metal }: { fw: number; fh: number; thic
   </>;
 }
 
-function Walls({ room, scene, palette, viewRef }: Pick<SceneProps, "room" | "scene" | "palette"> & { viewRef: (view: string) => number }) {
+function Walls({ room, scene, palette, wireframeMode = false, parallelView = false, viewRef }: Pick<SceneProps, "room" | "scene" | "palette" | "wireframeMode" | "parallelView"> & { viewRef: (view: string) => number }) {
   const groups = useRef<(Group | null)[]>([]);
   const { camera } = useThree();
   useFrame(() => {
@@ -322,12 +413,12 @@ function Walls({ room, scene, palette, viewRef }: Pick<SceneProps, "room" | "sce
       const group = groups.current[i]; if (!group) return;
       const dx = wall.b.x - wall.a.x, dy = wall.b.y - wall.a.y;
       const dot = (camera.position.x * 1000 - (wall.a.x + wall.b.x) / 2) * -dy + (camera.position.z * 1000 - (wall.a.y + wall.b.y) / 2) * dx;
-      group.visible = !scene.appearance.cutaway || dot >= 0;
+      group.visible = !(scene.appearance.cutaway || parallelView) || dot >= 0;
     });
   });
-  const trim = <meshStandardMaterial color={palette.carcass} roughness={0.45} />;
-  const metal = <meshStandardMaterial color={palette.handle} metalness={0.85} roughness={0.3} />;
-  const glass = <meshStandardMaterial color="#dfeef5" roughness={0.03} metalness={0} transparent opacity={0.1} depthWrite={false} />;
+  const trim = wireframeMode ? <meshBasicMaterial color="#facc15" wireframe /> : <meshStandardMaterial color={palette.carcass} roughness={0.45} />;
+  const metal = wireframeMode ? <meshBasicMaterial color="#fb923c" wireframe /> : <meshStandardMaterial color={palette.handle} metalness={0.85} roughness={0.3} />;
+  const glass = wireframeMode ? <meshBasicMaterial color="#a78bfa" wireframe /> : <meshStandardMaterial color="#dfeef5" roughness={0.03} metalness={0} transparent opacity={0.1} depthWrite={false} />;
   const kind = scene.appearance.wall, color = scene.appearance.wallColor;
   return <>{room.walls.map((wall, i) => {
     const length = distance(wall.a, wall.b) / 1000, height = wall.height / 1000, thick = wall.thickness / 1000;
@@ -347,7 +438,7 @@ function Walls({ room, scene, palette, viewRef }: Pick<SceneProps, "room" | "sce
     if (cursor < length + ext) segments.push({ x: (length + ext + cursor) / 2, w: length + ext - cursor, y: height / 2, h: height });
     if (floor < length) skirting.push({ x: (length + floor) / 2, w: length - floor });
     return <group key={wall.id} ref={(g) => { groups.current[i] = g; }} position={[wall.a.x / 1000, 0, wall.a.y / 1000]} rotation-y={-Math.atan2(wall.b.y - wall.a.y, wall.b.x - wall.a.x)}>
-      {segments.filter((s) => s.w > 0 && s.h > 0).map((s, j) => <WallPiece key={j} {...s} thick={thick} kind={kind} color={color} />)}
+      {segments.filter((s) => s.w > 0 && s.h > 0).map((s, j) => <WallPiece key={j} {...s} thick={thick} kind={kind} color={color} wireframeMode={wireframeMode} />)}
       {skirting.filter((s) => s.w > 0.02).flatMap((s, j) => [-1, 1].map((side) => <mesh key={`k${j}${side}`} position={[s.x, 0.045, side * (thick / 2 + 0.007)]} castShadow receiveShadow><boxGeometry args={[s.w, 0.09, 0.014]} />{trim}</mesh>))}
       {openings.filter((f) => f.kind !== "opening").map((f) => {
         const fw = f.width / 1000, fh = Math.min(height - f.sill / 1000, f.height / 1000);
@@ -378,19 +469,40 @@ function LoadedDecor({ entry }: { entry: DecorEntry }) {
   </>;
 }
 
-function Decoration({ decor, scene, room, palette, selected, editable, onSelect, onDraft, onCommit }: Omit<SceneProps, "materials" | "urls"> & { decor: Decor }) {
+function MissingDecor({ entry }: { entry: DecorEntry }) {
+  const height = entry.height ?? 0.24;
+  const color = {
+    Plants: "#718258",
+    Vases: "#c8b9a8",
+    "Table & food": "#c69b56",
+    Lighting: "#c5b88b",
+    Furniture: "#94775b",
+    "Wall & shelf": "#8d9297",
+  }[entry.category];
+  const geometry = entry.category === "Furniture" || entry.category === "Wall & shelf"
+    ? <boxGeometry args={[height * 0.7, height, height * 0.4]} />
+    : entry.category === "Plants"
+      ? <coneGeometry args={[height * 0.28, height, 8]} />
+      : entry.category === "Lighting"
+        ? <sphereGeometry args={[height * 0.28, 16, 12]} />
+        : <cylinderGeometry args={[height * 0.18, height * 0.24, height, 16]} />;
+  return <mesh position={[0, (entry.hang ? -1 : 1) * height / 2, 0]} castShadow receiveShadow>{geometry}<meshStandardMaterial color={color} roughness={0.7} /></mesh>;
+}
+
+function Decoration({ decor, scene, room, palette, selected, editable, onSelect, onDraft, onCommit, measureMode, moveTargetMode, axisLocks, onMeasurePoint, onMoveTargetPoint }: Omit<SceneProps, "materials" | "urls"> & { decor: Decor }) {
   const entry = decorEntry(decor.kind);
   const origin = useRef<{ decor: Decor; base: Scene } | null>(null);
-  const drag = useDrag(editable,
-    (e) => { onSelect(decor.id, e.shiftKey); origin.current = { decor, base: scene }; return { plane: new Plane(UP, -e.point.y), grab: e.point.clone() }; },
+  const isSelected = selected.includes(decor.id);
+  const drag = useDrag(editable && isSelected && !measureMode,
+    (e) => { origin.current = { decor, base: scene }; return { plane: new Plane(UP, -e.point.y), grab: e.point.clone() }; },
     (s, e) => {
       const o = origin.current, p = e.ray.intersectPlane(s.plane, new Vector3()); if (!o || !p) return;
-      const x = Math.round(o.decor.x + (p.x - s.grab.x) * 1000), y = Math.round(o.decor.y + (p.z - s.grab.z) * 1000);
+      const x = snapGrid(o.decor.x + (axisLocks?.x ? 0 : (p.x - s.grab.x) * 1000), 10), y = snapGrid(o.decor.y + (axisLocks?.y ? 0 : (p.z - s.grab.z) * 1000), 10);
       const z = entry?.hang || entry?.wall || decor.kind === "pendant" ? o.decor.z : surfaceHeight({ x, y }, o.base.items, room.id);
       onDraft({ ...o.base, decor: o.base.decor.map((d) => (d.id === decor.id ? { ...d, x, y, z } : d)) });
     }, onCommit);
-  return <group position={[decor.x / 1000, decor.z / 1000, decor.y / 1000]} rotation-y={-decor.rotation * Math.PI / 180} scale={decor.scale} {...drag} {...(editable ? {} : { onClick: (e: ThreeEvent<MouseEvent>) => { e.stopPropagation(); onSelect(decor.id); } })}>
-    {entry ? <Suspense fallback={null}><LoadedDecor entry={entry} /></Suspense> : decor.kind === "glass" ? <mesh position={[0, 0.06, 0]} castShadow><cylinderGeometry args={[0.035, 0.025, 0.12, 32, 1, true]} /><meshPhysicalMaterial color={palette.carcass} transmission={0.96} roughness={0.04} thickness={0.003} side={DoubleSide} /></mesh> : decor.kind === "pendant" ? <>
+  return <group position={[decor.x / 1000, decor.z / 1000, decor.y / 1000]} rotation-y={-decor.rotation * Math.PI / 180} scale={decor.scale} {...drag} onClick={(e: ThreeEvent<MouseEvent>) => { e.stopPropagation(); if (moveTargetMode) onMoveTargetPoint?.(); else if (measureMode) onMeasurePoint?.(e.point.toArray() as [number, number, number]); else onSelect(decor.id, e.shiftKey); }}>
+    {entry ? <SceneAssetErrorBoundary key={entry.url} fallback={<MissingDecor entry={entry} />}><Suspense fallback={null}><LoadedDecor entry={entry} /></Suspense></SceneAssetErrorBoundary> : decor.kind === "glass" ? <mesh position={[0, 0.06, 0]} castShadow><cylinderGeometry args={[0.035, 0.025, 0.12, 32, 1, true]} /><meshPhysicalMaterial color={palette.carcass} transmission={0.96} roughness={0.04} thickness={0.003} side={DoubleSide} /></mesh> : decor.kind === "pendant" ? <>
       <mesh position={[0, 0.15, 0]} castShadow><sphereGeometry args={[0.15, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2]} /><meshStandardMaterial color={palette.handle} metalness={0.6} roughness={0.3} side={DoubleSide} /></mesh>
       <mesh position={[0, 0.02, 0]}><sphereGeometry args={[0.028, 16, 12]} /><meshStandardMaterial emissive={palette.light} emissiveIntensity={5} color={palette.light} /></mesh>
       <mesh position={[0, 0.5, 0]}><cylinderGeometry args={[0.003, 0.003, 0.7, 8]} /><meshStandardMaterial color={palette.handle} /></mesh>
@@ -409,7 +521,8 @@ function Outlook({ view, stencil, primary, center, fallback }: { view: string; s
 }
 
 export function RoomScene(props: SceneProps) {
-  const { scene, room, palette } = props;
+  const { camera, size } = useThree();
+  const { scene, room, palette, wireframeMode = false } = props;
   const b = bounds(room), appearance = scene.appearance;
   const shape = useMemo(() => {
     const shape = new Shape();
@@ -449,27 +562,68 @@ export function RoomScene(props: SceneProps) {
   }, [b.x, b.y, b.width, b.height]);
   const lit = Math.max(1, Math.ceil(spots.length / 4));
   const floorLook = { wood: [0.48, 0.5], tile: [0.28, 1.2], marble: [0.12, 0], concrete: [0.6, 0.4] }[appearance.floor] ?? [0.5, 0];
+  const proceduralEnvironment = <Environment resolution={128}><Lightformer intensity={3 * appearance.intensity} position={[center[0], 5, center[2]]} rotation-x={Math.PI / 2} scale={[8, 8, 1]} /><Lightformer intensity={1.5} position={[center[0] - 5, 2, center[2]]} rotation-y={Math.PI / 2} scale={[5, 4, 1]} color={palette.sky} /><Lightformer intensity={1} position={[center[0] + 5, 2, center[2]]} rotation-y={-Math.PI / 2} scale={[5, 4, 1]} color={palette.light} /></Environment>;
+  const reportMeasureHover = (event: ThreeEvent<PointerEvent>) => {
+    if ((!props.measureMode && !props.movePickMode && !props.moveTargetMode) || !props.onMeasureHover) return;
+    const pointerX = (event.pointer.x + 1) * size.width / 2, pointerY = (1 - event.pointer.y) * size.height / 2;
+    const cameraPosition = camera.getWorldPosition(new Vector3());
+    const candidates = new Map<string, { point: [number, number, number]; depth: number; screenDistance: number }>();
+    const addCorner = (point: Vector3) => {
+      const projected = point.clone().project(camera);
+      if (projected.z < -1 || projected.z > 1) return;
+      const x = (projected.x + 1) * size.width / 2, y = (1 - projected.y) * size.height / 2;
+      const screenDistance = Math.hypot(x - pointerX, y - pointerY);
+      if (screenDistance > 14) return;
+      const coordinates = point.toArray() as [number, number, number], key = coordinates.map((value) => Math.round(value * 1000)).join(",");
+      const depth = cameraPosition.distanceTo(point), current = candidates.get(key);
+      if (!current || depth < current.depth) candidates.set(key, { point: coordinates, depth, screenDistance });
+    };
+    if (props.movePickMode || props.moveTargetMode) {
+      for (const point of props.moveTargetPoints ?? []) addCorner(new Vector3(...point));
+    } else {
+      const layoutCorners = room.walls.length >= 3 ? room.walls.flatMap((wall) => [wall.a, wall.b]) : [{ x: b.x, y: b.y }, { x: b.x + b.width, y: b.y }, { x: b.x + b.width, y: b.y + b.height }, { x: b.x, y: b.y + b.height }];
+      for (const corner of layoutCorners) for (const height of [0, room.height / 1000]) addCorner(new Vector3(corner.x / 1000, height, corner.y / 1000));
+      for (const hit of event.intersections) {
+        if (hit.object.userData.helper || !(hit.object instanceof Mesh) || !(hit.object.geometry instanceof BufferGeometry)) continue;
+        const geometry = hit.object.geometry;
+        if (/^(Sphere|Cylinder|Cone|Torus|Capsule|Shape)Geometry$/.test(geometry.type)) continue;
+        if (!geometry.boundingBox) geometry.computeBoundingBox();
+        const box = geometry.boundingBox;
+        if (!box) continue;
+        for (let corner = 0; corner < 8; corner++) {
+          const point = new Vector3(corner & 1 ? box.max.x : box.min.x, corner & 2 ? box.max.y : box.min.y, corner & 4 ? box.max.z : box.min.z);
+          addCorner(hit.object.localToWorld(point));
+        }
+      }
+    }
+    props.onMeasureHover([...candidates.values()].sort((a, b) => a.depth - b.depth || a.screenDistance - b.screenDistance).map(({ point }) => point), [pointerX, pointerY]);
+  };
   return <>
     <color attach="background" args={[palette.sky]} />
+    <group onPointerMove={reportMeasureHover} onClick={(event: ThreeEvent<MouseEvent>) => { if (!props.moveTargetMode) return; event.stopPropagation(); props.onMoveTargetPoint?.(); }}>
     {/* The surroundings exist only behind window glass: each view is drawn where its windows are visible. */}
-    {views.map((v, i) => <Outlook key={v} view={v} stencil={i + 1} primary={i === 0} center={center} fallback={sky} />)}
+    {!props.isolatedItemId && views.map((v, i) => <Outlook key={v} view={v} stencil={i + 1} primary={i === 0} center={center} fallback={sky} />)}
     <ambientLight intensity={outside.hdr ? (evening ? 0.12 : closed ? 0.3 : 0.2) : evening ? 0.28 : closed ? 0.7 : 0.5} />
     <hemisphereLight args={[palette.sky, appearance.floorColor, outside.hdr ? (evening ? 0.15 : 0.3) : evening ? 0.3 : 0.6]} />
     <directionalLight position={[center[0] + 6 * Math.cos(angle), evening ? 2.2 : 5, center[2] + 6 * Math.sin(angle)]} target-position={center} intensity={(evening ? 0.6 : 3) * appearance.intensity} color={evening ? "#ffb27a" : palette.light} castShadow shadow-mapSize={[4096, 4096]} shadow-camera-left={-reach} shadow-camera-right={reach} shadow-camera-top={reach} shadow-camera-bottom={-reach} shadow-camera-near={0.5} shadow-camera-far={30} shadow-bias={-0.0003} shadow-normalBias={0.03} shadow-radius={3} />
-    {outside.hdr ? <Suspense fallback={null}><Environment files={outside.hdr} environmentIntensity={(evening ? 0.5 : studio ? 0.9 : 0.7) * Math.min(2, appearance.intensity)} /></Suspense> : <Environment resolution={128}><Lightformer intensity={3 * appearance.intensity} position={[center[0], 5, center[2]]} rotation-x={Math.PI / 2} scale={[8, 8, 1]} /><Lightformer intensity={1.5} position={[center[0] - 5, 2, center[2]]} rotation-y={Math.PI / 2} scale={[5, 4, 1]} color={palette.sky} /><Lightformer intensity={1} position={[center[0] + 5, 2, center[2]]} rotation-y={-Math.PI / 2} scale={[5, 4, 1]} color={palette.light} /></Environment>}
-    {!backdrop && <mesh rotation-x={-Math.PI / 2} position={[center[0], -0.02, center[2]]} receiveShadow raycast={() => null}><circleGeometry args={[40, 48]} />{studio ? <meshStandardMaterial color={palette.wall} roughness={1} /> : <meshStandardMaterial map={lawn} roughness={1} />}</mesh>}
-    <mesh rotation-x={-Math.PI / 2} receiveShadow><shapeGeometry args={[shape]} />{floorPhoto
+    {outside.hdr ? <SceneAssetErrorBoundary key={outside.hdr} fallback={proceduralEnvironment}><Suspense fallback={null}><Environment files={outside.hdr} environmentIntensity={(evening ? 0.5 : studio ? 0.9 : 0.7) * Math.min(2, appearance.intensity)} /></Suspense></SceneAssetErrorBoundary> : proceduralEnvironment}
+    {!props.isolatedItemId && !backdrop && <mesh rotation-x={-Math.PI / 2} position={[center[0], -0.02, center[2]]} receiveShadow raycast={() => null}><circleGeometry args={[40, 48]} />{studio ? <meshStandardMaterial color={palette.wall} roughness={1} /> : <meshStandardMaterial map={lawn} roughness={1} />}</mesh>}
+    {!props.isolatedItemId && <mesh rotation-x={-Math.PI / 2} receiveShadow onClick={(e: ThreeEvent<MouseEvent>) => { if (!props.measureMode) return; e.stopPropagation(); props.onMeasurePoint?.(e.point.toArray() as [number, number, number]); }}><shapeGeometry args={[shape]} />{wireframeMode ? <meshBasicMaterial color="#2dd4bf" wireframe /> : floorPhoto
       ? <meshStandardMaterial key={`photo-${appearance.floor}`} color={appearance.floorColor} map={floorPhoto.map} normalMap={floorPhoto.normalMap} normalScale={[0.6, 0.6]} roughnessMap={floorPhoto.roughnessMap} roughness={FLOOR_GLOSS[appearance.floor]} envMapIntensity={appearance.floor === "marble" ? 1.2 : 0.8} />
-      : <meshStandardMaterial key="drawn" map={floor} bumpMap={floorLook[1] ? floor : null} bumpScale={floorLook[1] ?? 0} roughness={floorLook[0] ?? 0.5} envMapIntensity={appearance.floor === "marble" ? 1.2 : 0.7} />}</mesh>
-    {appearance.ceiling && <mesh rotation-x={-Math.PI / 2} position={[0, ceiling, 0]} castShadow={closed} raycast={() => null}><shapeGeometry args={[shape]} /><meshStandardMaterial color="#fbfaf7" roughness={0.95} side={BackSide} /></mesh>}
-    {appearance.ceiling && appearance.spots && spots.map(([x, z], i) => <group key={i} position={[x, ceiling - 0.004, z]}>
+      : <meshStandardMaterial key="drawn" map={floor} bumpMap={floorLook[1] ? floor : null} bumpScale={floorLook[1] ?? 0} roughness={floorLook[0] ?? 0.5} envMapIntensity={appearance.floor === "marble" ? 1.2 : 0.7} />}</mesh>}
+    {!props.isolatedItemId && appearance.ceiling && <mesh rotation-x={-Math.PI / 2} position={[0, ceiling, 0]} castShadow={closed} raycast={() => null}><shapeGeometry args={[shape]} />{wireframeMode ? <meshBasicMaterial color="#e2e8f0" wireframe side={BackSide} /> : <meshStandardMaterial color="#fbfaf7" roughness={0.95} side={BackSide} />}</mesh>}
+    {!props.isolatedItemId && appearance.ceiling && appearance.spots && spots.map(([x, z], i) => <group key={i} position={[x, ceiling - 0.004, z]}>
       <mesh rotation-x={Math.PI / 2} raycast={() => null}><ringGeometry args={[0.04, 0.055, 24]} /><meshStandardMaterial color="#e9e8e4" metalness={0.6} roughness={0.3} /></mesh>
       <mesh rotation-x={Math.PI / 2} raycast={() => null}><circleGeometry args={[0.04, 24]} /><meshStandardMaterial color={palette.light} emissive={palette.light} emissiveIntensity={evening ? 9 : 4} /></mesh>
       {i % lit === 0 && <pointLight position={[0, -0.1, 0]} color={palette.light} intensity={(evening ? 5 : closed ? 3 : 1.5) * appearance.intensity} distance={6} decay={2} />}
     </group>)}
-    <Walls room={room} scene={scene} palette={palette} viewRef={(view) => views.indexOf(resolve(view)) + 1} />
-    {scene.items.filter((i) => i.roomId === room.id).map((item) => <Cabinet key={item.id} {...props} item={item} />)}
-    {scene.decor.filter((d) => d.roomId === room.id).map((decor) => <Decoration key={decor.id} {...props} decor={decor} />)}
-    {room.features.filter((f) => ["column", "obstacle"].includes(f.kind)).map((f) => <mesh key={f.id} position={[(f.x + f.width / 2) / 1000, (f.height || room.height) / 2000, (f.y + f.depth / 2) / 1000]} rotation-y={-f.rotation * Math.PI / 180} castShadow receiveShadow><boxGeometry args={[f.width / 1000, (f.height || room.height) / 1000, f.depth / 1000]} /><meshStandardMaterial color={appearance.wallColor} /></mesh>)}
+    {!props.isolatedItemId && <Walls room={room} scene={scene} palette={palette} wireframeMode={wireframeMode} parallelView={props.parallelView} viewRef={(view) => views.indexOf(resolve(view)) + 1} />}
+    {scene.items.filter((i) => i.roomId === room.id && !i.hidden && (!props.isolatedItemId || i.id === props.isolatedItemId)).map((item) => <Cabinet key={item.id} {...props} item={item} />)}
+    {!props.isolatedItemId && scene.decor.filter((d) => d.roomId === room.id).map((decor) => <Decoration key={decor.id} {...props} decor={decor} />)}
+    {(props.measureMode || props.movePickMode || props.moveTargetMode) && props.measureHoverPoints?.map((point, index) => <MeasureMarker key={`measure-hover-${index}`} point={point} color={index === props.measureDepthIndex ? "#f97316" : "#06b6d4"} pixels={index === props.measureDepthIndex ? 16 : 9} />)}
+    {props.measurePoints?.map((point, index) => <MeasureMarker key={`measure-point-${index}`} point={point} color={index === 0 ? "#f97316" : "#06b6d4"} pixels={12} />)}
+    {props.measurePoints?.length === 2 && <Line points={props.measurePoints} color="#f97316" lineWidth={2} />}
+    {!props.isolatedItemId && room.features.filter((f) => ["column", "obstacle"].includes(f.kind)).map((f) => <mesh key={f.id} position={[(f.x + f.width / 2) / 1000, (f.height || room.height) / 2000, (f.y + f.depth / 2) / 1000]} rotation-y={-f.rotation * Math.PI / 180} castShadow receiveShadow><boxGeometry args={[f.width / 1000, (f.height || room.height) / 1000, f.depth / 1000]} />{wireframeMode ? <meshBasicMaterial color="#fb7185" wireframe /> : <meshStandardMaterial color={appearance.wallColor} />}</mesh>)}
+    </group>
   </>;
 }
