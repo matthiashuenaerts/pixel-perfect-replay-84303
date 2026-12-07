@@ -84,6 +84,15 @@ export const placedSchema = z.object({
   run: z.string(),
   snapshot: snapshotSchema,
   modelId: z.string().uuid().nullable().optional(),
+  /** Scene-only view and interaction flags; absent on legacy cabinets. */
+  hidden: z.boolean().optional(),
+  locked: z.boolean().optional(),
+  /** Position relative to another placed item; stored in parent-local millimetres. */
+  attachedTo: z.object({
+    parentItemId: z.string().uuid(),
+    offset: z.tuple([z.number().finite(), z.number().finite(), z.number().finite()]),
+    rotationOffset: z.number().finite().default(0),
+  }).optional(),
   /** Detailed construction; absent on cabinets that still follow their library data. */
   config: cabinetConfigSchema.optional(),
 });

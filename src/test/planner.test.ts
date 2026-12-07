@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { newScene, rectangleRoom, sceneSchema, type Placed } from "@/lib/planner/model";
-import { collides, fixGaps, snapPoint, snapPlacement, wallPairs, moveJunction } from "@/lib/planner/geometry";
+import { alignItemAnchor, canAttachItem, collides, fixGaps, itemAttachment, resolveItemAttachments, snapPoint, snapPlacement, syncItemAttachments, wallPairs, moveJunction } from "@/lib/planner/geometry";
 import { convertDxf, parseDxf } from "@/lib/planner/dxf";
 const room = rectangleRoom("Kitchen", 4500, 3500, 2600);
 const snapshot = {
@@ -103,6 +103,50 @@ describe("room planning", () => {
         { ...first, id: crypto.randomUUID(), a: { x: 0, y: 100 }, b: { x: 4500, y: 100 } },
       ])[0]?.thickness,
     ).toBe(100);
+  });
+});
+describe("placed item attachments", () => {
+  const parent = { ...item, id: "10000000-0000-4000-8000-000000000003", x: 1000, y: 500, rotation: 90 };
+  const child = { ...item, id: "10000000-0000-4000-8000-000000000004", x: 1400, y: 800, z: 120, rotation: 15 };
+  const attached = { ...child, attachedTo: itemAttachment(child, parent) };
+
+  it("follows a parent translation and rotation using its local XYZ offset", () => {
+    const movedParent = { ...parent, x: 1200, y: 650, rotation: 180 };
+    const movedChild = resolveItemAttachments([movedParent, attached])[1];
+    const [offsetX, offsetY, offsetZ] = attached.attachedTo.offset;
+    expect(movedChild?.x).toBeCloseTo(movedParent.x - offsetX);
+    expect(movedChild?.y).toBeCloseTo(movedParent.y - offsetY);
+    expect(movedChild?.z).toBeCloseTo(movedParent.z + offsetZ);
+    expect(movedChild?.rotation).toBeCloseTo(movedParent.rotation + attached.attachedTo.rotationOffset);
+  });
+
+  it("updates the stored offset when an attached child is moved manually", () => {
+    const previous = resolveItemAttachments([parent, attached]);
+    const previousChild = previous[1];
+    if (!previousChild) throw new Error("Missing attached child");
+    const movedChild = syncItemAttachments(previous, [parent, { ...previousChild, x: previousChild.x + 45 }])[1];
+    expect(movedChild?.x).toBeCloseTo(previousChild.x + 45);
+    expect(movedChild?.attachedTo?.offset).not.toEqual(attached.attachedTo.offset);
+  });
+
+  it("rejects attachments that would create a cycle", () => {
+    const linkedChild = { ...child, attachedTo: itemAttachment(child, parent) };
+    expect(canAttachItem([parent, linkedChild], parent.id, child.id)).toBe(false);
+    expect(canAttachItem([parent, linkedChild], child.id, parent.id)).toBe(true);
+  });
+
+  it("aligns a picked local point on a rotated cabinet to a world snap point", () => {
+    const rotated = { ...item, rotation: 90 };
+    const grabPoint: [number, number, number] = [-0.25, 0.3, 0.3];
+    const targetPoint: [number, number, number] = [2, 1.5, 3];
+    const moved = alignItemAnchor(rotated, grabPoint, targetPoint), angle = rotated.rotation * Math.PI / 180;
+    const localX = 300, localZ = 250;
+    const worldX = moved.x + localX * Math.cos(angle) - localZ * Math.sin(angle);
+    const worldY = moved.z + 300;
+    const worldZ = moved.y + localX * Math.sin(angle) + localZ * Math.cos(angle);
+    expect(worldX).toBeCloseTo(targetPoint[0] * 1000);
+    expect(worldY).toBeCloseTo(targetPoint[1] * 1000);
+    expect(worldZ).toBeCloseTo(targetPoint[2] * 1000);
   });
 });
 const dxf = [

@@ -1,6 +1,77 @@
 import type { Point, Wall, Placed, Room } from "./model";
 export const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 export const snapGrid = (v: number, grid = 50) => Math.round(v / grid) * grid;
+export function itemAttachment(item: Placed, parent: Placed): NonNullable<Placed["attachedTo"]> {
+  const angle = parent.rotation * Math.PI / 180, dx = item.x - parent.x, dy = item.y - parent.y;
+  return {
+    parentItemId: parent.id,
+    offset: [dx * Math.cos(angle) + dy * Math.sin(angle), -dx * Math.sin(angle) + dy * Math.cos(angle), item.z - parent.z],
+    rotationOffset: item.rotation - parent.rotation,
+  };
+}
+export function canAttachItem(items: Placed[], itemId: string, parentItemId: string): boolean {
+  const byId = new Map(items.map((item) => [item.id, item]));
+  const visited = new Set<string>();
+  let current = byId.get(parentItemId);
+  while (current) {
+    if (current.id === itemId || visited.has(current.id)) return false;
+    visited.add(current.id);
+    current = current.attachedTo ? byId.get(current.attachedTo.parentItemId) : undefined;
+  }
+  return true;
+}
+export function resolveItemAttachments(items: Placed[]): Placed[] {
+  const byId = new Map(items.map((item) => [item.id, item])), resolved = new Map<string, Placed>(), resolving = new Set<string>();
+  const detach = (item: Placed) => { const free = { ...item }; delete free.attachedTo; return free; };
+  const resolve = (item: Placed): Placed => {
+    const cached = resolved.get(item.id);
+    if (cached) return cached;
+    const link = item.attachedTo, source = link && byId.get(link.parentItemId);
+    if (!link || !source || source.id === item.id || resolving.has(source.id) || resolving.has(item.id)) {
+      const free = link && (!source || source.id === item.id || resolving.has(source.id) || resolving.has(item.id)) ? detach(item) : item;
+      resolved.set(item.id, free);
+      return free;
+    }
+    resolving.add(item.id);
+    const parent = resolve(source);
+    resolving.delete(item.id);
+    const angle = parent.rotation * Math.PI / 180, [offsetX, offsetY, offsetZ] = link.offset;
+    const positioned = {
+      ...item,
+      x: parent.x + offsetX * Math.cos(angle) - offsetY * Math.sin(angle),
+      y: parent.y + offsetX * Math.sin(angle) + offsetY * Math.cos(angle),
+      z: Math.max(0, parent.z + offsetZ),
+      rotation: parent.rotation + link.rotationOffset,
+    };
+    resolved.set(item.id, positioned);
+    return positioned;
+  };
+  return items.map(resolve);
+}
+export function syncItemAttachments(previous: Placed[], next: Placed[]): Placed[] {
+  const previousById = new Map(previous.map((item) => [item.id, item])), positioned = resolveItemAttachments(next), positionedById = new Map(positioned.map((item) => [item.id, item]));
+  const synced = next.map((item) => {
+    const prior = previousById.get(item.id), link = item.attachedTo;
+    if (!prior?.attachedTo || !link || prior.attachedTo.parentItemId !== link.parentItemId) return item;
+    const moved = item.x !== prior.x || item.y !== prior.y || item.z !== prior.z || item.rotation !== prior.rotation;
+    if (!moved) return item;
+    const parent = positionedById.get(link.parentItemId);
+    return parent ? { ...item, attachedTo: itemAttachment(item, parent) } : item;
+  });
+  return resolveItemAttachments(synced);
+}
+export function alignItemAnchor(item: Placed, grabPoint: [number, number, number], targetPoint: [number, number, number]): Placed {
+  const angle = item.rotation * Math.PI / 180, dx = grabPoint[0] * 1000 - item.x, dy = grabPoint[2] * 1000 - item.y;
+  const localX = dx * Math.cos(angle) + dy * Math.sin(angle), localZ = -dx * Math.sin(angle) + dy * Math.cos(angle), localY = grabPoint[1] * 1000 - item.z;
+  const next = { ...item };
+  delete next.attachedTo;
+  return {
+    ...next,
+    x: Math.round(targetPoint[0] * 1000 - (localX * Math.cos(angle) - localZ * Math.sin(angle))),
+    y: Math.round(targetPoint[2] * 1000 - (localX * Math.sin(angle) + localZ * Math.cos(angle))),
+    z: Math.max(0, Math.round(targetPoint[1] * 1000 - localY)),
+  };
+}
 export function snapPoint(p: Point, walls: Wall[], origin?: Point, tolerance = 100): Point {
   const endpoint = walls.flatMap((w) => [w.a, w.b]).sort((a, b) => distance(p, a) - distance(p, b)).find((v) => distance(p, v) < tolerance);
   if (endpoint) return { ...endpoint };

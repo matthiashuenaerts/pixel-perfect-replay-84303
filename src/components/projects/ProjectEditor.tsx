@@ -96,7 +96,7 @@ import {
   type Tool,
   type PlanLayers,
 } from "@/lib/planner/model";
-import { autoPlace, bounds, collides, distance, snapPlacement, snapGrid, moveJunction, projectOnWall, rotateAboutCenter, surfaceHeight } from "@/lib/planner/geometry";
+import { autoPlace, bounds, canAttachItem, collides, distance, itemAttachment, resolveItemAttachments, snapPlacement, snapGrid, syncItemAttachments, moveJunction, projectOnWall, rotateAboutCenter, surfaceHeight } from "@/lib/planner/geometry";
 import { countertopItems } from "@/lib/planner/countertop";
 const PlanCanvas = lazy(() => import("./PlanCanvas"));
 const RoomStudio = lazy(() => import("./RoomStudio").then((m) => ({ default: m.RoomStudio })));
@@ -106,7 +106,7 @@ export function ProjectEditor({ project }: { project: Project }) {
     costs = can("costs.view");
   const qc = useQueryClient();
   const parsed = sceneSchema.safeParse(project.scene);
-  const initial = parsed.success ? parsed.data : newScene(rectangleRoom());
+  const initial = parsed.success ? { ...parsed.data, items: resolveItemAttachments(parsed.data.items) } : newScene(rectangleRoom());
   const [scene, setScene] = useState<Scene>(initial),
     [roomId, setRoomId] = useState(initial.rooms[0]?.id ?? ""),
     [selected, setSelected] = useState<string[]>([]),
@@ -165,7 +165,8 @@ export function ProjectEditor({ project }: { project: Project }) {
   const commit = useCallback(
     (next: Scene) => {
       if (!manage) return;
-      const valid = sceneSchema.safeParse(next);
+      const prepared = { ...next, items: syncItemAttachments(sceneRef.current.items, next.items) };
+      const valid = sceneSchema.safeParse(prepared);
       if (!valid.success) {
         toast.error("Invalid room values. Dimensions must be positive.");
         return;
@@ -931,7 +932,7 @@ export function ProjectEditor({ project }: { project: Project }) {
           ) : view === "drawing" ? (
             <Drawings scene={scene} room={room} readonly={!manage} onChange={commit} meta={{ company: org.name, project: project.name, address: project.address ?? "", revision: version }} />
           ) : view === "3d" ? (
-            <Suspense fallback={<Skeleton className="h-full w-full" />}><RoomStudio scene={scene} room={room} materials={materials.data ?? []} selected={selected} readonly={!manage} orgId={project.organization_id} projectId={project.id} onChange={commit} onSelect={select} onDropItem={addLibrary} onCountertop={worktops} onRotate={rotateSelection} onDuplicate={duplicateSelection} onRemove={remove} open={openParts} onOpen={setOpenParts} panel={STUDIO_PANEL[tab] ?? null} /></Suspense>
+            <Suspense fallback={<Skeleton className="h-full w-full" />}><RoomStudio scene={scene} room={room} materials={materials.data ?? []} selected={selected} readonly={!manage} orgId={project.organization_id} projectId={project.id} onChange={commit} onSelect={select} onDropItem={addLibrary} onCountertop={worktops} onRotate={rotateSelection} onDuplicate={duplicateSelection} onRemove={remove} onMoveMode={() => setTab("build")} open={openParts} onOpen={setOpenParts} panel={STUDIO_PANEL[tab] ?? null} /></Suspense>
           ) : (
             <WallElevation
               room={room}

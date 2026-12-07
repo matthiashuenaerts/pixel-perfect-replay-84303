@@ -1,24 +1,80 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
-import { CustomBlending, DataTexture, Mesh, type Material, EquirectangularReflectionMapping, FloatType, LinearFilter, PerspectiveCamera, Plane, Raycaster, RGBAFormat, Vector2, Vector3, type MeshBasicMaterial, type Texture } from "three";
+import { CustomBlending, DataTexture, Mesh, type Material, EquirectangularReflectionMapping, FloatType, LinearFilter, MOUSE, Object3D, OrthographicCamera, PerspectiveCamera, Plane, Raycaster, RGBAFormat, Vector2, Vector3, type MeshBasicMaterial, type Texture } from "three";
 import type { OrbitControls as Controls } from "three-stdlib";
 import { FullScreenQuad } from "three/examples/jsm/postprocessing/Pass.js";
 import type { WebGLPathTracer } from "three-gpu-pathtracer";
 import type { Scene } from "@/lib/planner/model";
 
-export type ViewportApi = { capture: () => Promise<Blob>; camera: () => { position: [number, number, number]; target: [number, number, number]; fov: number }; restore: (view: Scene["cameras"][number]) => void; view: (preset: "3d" | "top" | "front") => void; floorPoint: (clientX: number, clientY: number) => { x: number; y: number } | null };
-type Props = { target: [number, number, number]; rendering: boolean; samples: number; width: number; fov: number; onApi: (api: ViewportApi | null) => void; onProgress: (count: number) => void; onError: (message: string) => void; onReady: () => void };
+export type CameraView = { position: [number, number, number]; target: [number, number, number]; fov: number };
+export type ViewPreset = "3d" | "front" | "back" | "left" | "right" | "top" | "bottom" | "inside";
+export type ViewportApi = { capture: () => Promise<Blob>; camera: () => CameraView; restore: (view: Scene["cameras"][number] | CameraView) => void; frame: (target: [number, number, number], dimensions: [number, number, number]) => void; view: (preset: ViewPreset) => void; floorPoint: (clientX: number, clientY: number) => { x: number; y: number } | null };
+type SectionPlane = { axis: "x" | "y" | "z"; position: number; flip: boolean } | null;
+type Props = { target: [number, number, number]; rendering: boolean; samples: number; width: number; fov: number; projection: "perspective" | "parallel"; section: SectionPlane; measureMode: boolean; onApi: (api: ViewportApi | null) => void; onProgress: (count: number) => void; onError: (message: string) => void; onReady: () => void };
 
-export function RenderViewport({ target, rendering, samples, width, fov, onApi, onProgress, onError, onReady }: Props) {
-  const { gl, scene, camera, size } = useThree();
+export function RenderViewport({ target, rendering, samples, width, fov, projection, section, measureMode, onApi, onProgress, onError, onReady }: Props) {
+  const { gl, scene, camera, size, set } = useThree();
   const controls = useRef<Controls>(null), tracer = useRef<WebGLPathTracer | null>(null);
+  const perspectiveCamera = useRef(camera instanceof PerspectiveCamera ? camera : null), parallelCamera = useMemo(() => new OrthographicCamera(-1, 1, 1, -1, 0.05, 100), []), parallelHeight = useRef(2);
+  const sectionPlane = useMemo(() => new Plane(new Vector3(1, 0, 0), 0), []);
   const starting = useRef(false), progressAt = useRef(0);
   const ready = useRef(false);
   useEffect(() => {
     if (camera instanceof PerspectiveCamera) { camera.fov = fov; camera.updateProjectionMatrix(); }
   }, [camera, fov]);
   useEffect(() => {
+    if (projection === "parallel" && !(camera instanceof OrthographicCamera)) {
+      if (camera instanceof PerspectiveCamera) perspectiveCamera.current = camera;
+      const orbitTarget = controls.current?.target ?? new Vector3(...target), distance = camera.position.distanceTo(orbitTarget);
+      const viewFov = camera instanceof PerspectiveCamera ? camera.fov : fov;
+      parallelHeight.current = 2 * distance * Math.tan(viewFov * Math.PI / 360);
+      parallelCamera.left = -parallelHeight.current * size.width / size.height / 2;
+      parallelCamera.right = -parallelCamera.left;
+      parallelCamera.top = parallelHeight.current / 2;
+      parallelCamera.bottom = -parallelCamera.top;
+      parallelCamera.position.copy(camera.position); parallelCamera.quaternion.copy(camera.quaternion); parallelCamera.up.copy(camera.up);
+      parallelCamera.zoom = 1; parallelCamera.updateProjectionMatrix(); set({ camera: parallelCamera });
+    } else if (projection === "perspective" && camera instanceof OrthographicCamera && perspectiveCamera.current) {
+      const next = perspectiveCamera.current;
+      next.position.copy(camera.position); next.quaternion.copy(camera.quaternion); next.up.copy(camera.up); next.fov = fov; next.updateProjectionMatrix(); set({ camera: next });
+    }
+  }, [camera, fov, projection, parallelCamera, set, size.height, size.width, target]);
+  useEffect(() => {
+    if (!(camera instanceof OrthographicCamera)) return;
+    camera.left = -parallelHeight.current * size.width / size.height / 2; camera.right = -camera.left;
+    camera.top = parallelHeight.current / 2; camera.bottom = -camera.top; camera.updateProjectionMatrix();
+  }, [camera, size.height, size.width]);
+  useEffect(() => {
+    const previousClippingPlanes = gl.clippingPlanes, previousLocalClipping = gl.localClippingEnabled;
+    gl.localClippingEnabled = true;
+    if (section) {
+      const normal = new Vector3(section.axis === "x" ? 1 : 0, section.axis === "y" ? 1 : 0, section.axis === "z" ? 1 : 0);
+      if (section.flip) normal.negate();
+      const point = new Vector3(section.axis === "x" ? section.position : 0, section.axis === "y" ? section.position : 0, section.axis === "z" ? section.position : 0);
+      sectionPlane.setFromNormalAndCoplanarPoint(normal, point);
+      gl.clippingPlanes = [sectionPlane];
+    } else gl.clippingPlanes = previousClippingPlanes;
+    return () => { gl.clippingPlanes = previousClippingPlanes; gl.localClippingEnabled = previousLocalClipping; };
+  }, [gl, section, sectionPlane]);
+  useEffect(() => {
+    const setOrbitPivot = (event: PointerEvent) => {
+      if (event.button !== 0 || rendering || measureMode) return;
+      const bounds = gl.domElement.getBoundingClientRect(), raycaster = new Raycaster();
+      raycaster.setFromCamera(new Vector2(((event.clientX - bounds.left) / bounds.width) * 2 - 1, -((event.clientY - bounds.top) / bounds.height) * 2 + 1), camera);
+      const hit = raycaster.intersectObjects(scene.children, true).find((intersection) => {
+        let object: Object3D | null = intersection.object;
+        while (object && object !== scene) {
+          if (!object.visible || object.userData.helper || object.userData.noOrbitPivot) return false;
+          object = object.parent;
+        }
+        return true;
+      });
+      if (!hit || !controls.current) return;
+      controls.current.target.copy(hit.point);
+      controls.current.update();
+    };
+    gl.domElement.addEventListener("pointerdown", setOrbitPivot);
     onApi({
       capture: () => new Promise((resolve, reject) => {
         if (!rendering) gl.render(scene, camera);
@@ -26,11 +82,24 @@ export function RenderViewport({ target, rendering, samples, width, fov, onApi, 
       }),
       camera: () => ({ position: camera.position.toArray() as [number, number, number], target: (controls.current?.target ?? new Vector3(...target)).toArray() as [number, number, number], fov: camera instanceof PerspectiveCamera ? camera.fov : 50 }),
       restore: (view) => { camera.position.fromArray(view.position); controls.current?.target.fromArray(view.target); if (camera instanceof PerspectiveCamera) { camera.fov = view.fov; camera.updateProjectionMatrix(); } controls.current?.update(); },
+      frame: (center, dimensions) => {
+        const t = new Vector3(...center), fovRad = (camera instanceof PerspectiveCamera ? camera.fov : 50) * Math.PI / 180;
+        const dist = Math.max(0.8, (Math.max(...dimensions) * 0.72) / Math.tan(fovRad / 2));
+        controls.current?.target.copy(t);
+        camera.position.set(t.x + dist * 0.62, t.y + dist * 0.42, t.z + dist * 0.72);
+        if (camera instanceof OrthographicCamera) { camera.zoom = Math.min((camera.right - camera.left) / (dimensions[0] * 1.3), (camera.top - camera.bottom) / (dimensions[1] * 1.3)); camera.updateProjectionMatrix(); }
+        controls.current?.update();
+      },
       view: (preset) => {
-        const t = controls.current?.target ?? new Vector3(...target), dist = Math.max(4, camera.position.distanceTo(t));
-        if (preset === "top") camera.position.set(t.x, t.y + dist * 1.2, t.z + 0.01);
-        else if (preset === "front") camera.position.set(t.x, 1.4, t.z + dist);
-        else camera.position.set(t.x + dist * 0.55, t.y + dist * 0.6, t.z + dist * 0.6);
+        const t = controls.current?.target ?? new Vector3(...target), dist = Math.max(0.8, camera.position.distanceTo(t));
+        if (preset === "top") camera.position.set(t.x, t.y + dist, t.z + 0.001);
+        else if (preset === "bottom") camera.position.set(t.x, t.y - dist, t.z + 0.001);
+        else if (preset === "front") camera.position.set(t.x, t.y, t.z + dist);
+        else if (preset === "back") camera.position.set(t.x, t.y, t.z - dist);
+        else if (preset === "left") camera.position.set(t.x - dist, t.y, t.z);
+        else if (preset === "right") camera.position.set(t.x + dist, t.y, t.z);
+        else if (preset === "inside") camera.position.set(t.x, t.y + dist * 0.12, t.z + dist * 0.58);
+        else camera.position.set(t.x + dist * 0.62, t.y + dist * 0.42, t.z + dist * 0.72);
         controls.current?.update();
       },
       floorPoint: (clientX, clientY) => {
@@ -40,8 +109,8 @@ export function RenderViewport({ target, rendering, samples, width, fov, onApi, 
         return p ? { x: Math.round(p.x * 1000), y: Math.round(p.z * 1000) } : null;
       },
     });
-    return () => onApi(null);
-  }, [gl, scene, camera, rendering, target, onApi]);
+    return () => { gl.domElement.removeEventListener("pointerdown", setOrbitPivot); onApi(null); };
+  }, [gl, scene, camera, rendering, measureMode, target, onApi]);
   useEffect(() => {
     if (!rendering) return;
     let cancelled = false;
@@ -102,7 +171,7 @@ export function RenderViewport({ target, rendering, samples, width, fov, onApi, 
     } else gl.render(scene, camera);
     if (!ready.current && state.clock.elapsedTime > 0.1) { ready.current = true; onReady(); }
   }, 1);
-  return <OrbitControls ref={controls} makeDefault target={target} enabled={!rendering} minDistance={0.3} maxDistance={30} maxPolarAngle={Math.PI / 2 - 0.01} enableDamping dampingFactor={0.12} />;
+  return <OrbitControls ref={controls} makeDefault target={target} enabled={!rendering} mouseButtons={{ LEFT: MOUSE.ROTATE, MIDDLE: MOUSE.PAN, RIGHT: MOUSE.PAN }} zoomSpeed={1.6} minDistance={0.3} maxDistance={30} minPolarAngle={0.01} maxPolarAngle={Math.PI - 0.01} enableDamping dampingFactor={0.12} />;
 }
 /** Replaces single stray bright pixels (left over light noise) with the tone of their surroundings. */
 function despeckle(source: HTMLCanvasElement): HTMLCanvasElement {
