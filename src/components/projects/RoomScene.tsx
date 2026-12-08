@@ -26,38 +26,40 @@ export type SceneProps = {
   /** Doors and drawers standing open ("<cabinet id>:<component id>"); double-click toggles one. */
   open: string[];
   onToggle: (key: string) => void;
-    onOpenSelected?: () => void;
-    onCloseSelected?: () => void;
-    onShowProperties?: () => void;
-  isolatedItemId?: string | null;
-  selectedComponent?: string | null;
-  exploded?: boolean;
-  sectionView?: boolean;
-  measureMode?: boolean;
-  measurePoints?: [number, number, number][];
-  measureHoverPoints?: [number, number, number][];
-  measureDepthIndex?: number;
-  moveSelectMode?: boolean;
-  movePickMode?: boolean;
-  moveTargetMode?: boolean;
-  moveTargetPoints?: [number, number, number][];
-  wireframeMode?: boolean;
-  parallelView?: boolean;
+    onOpenSelected?: (() => void) | undefined;
+    onCloseSelected?: (() => void) | undefined;
+    onShowProperties?: (() => void) | undefined;
+  isolatedItemId?: string | null | undefined;
+  selectedComponent?: string | null | undefined;
+  exploded?: boolean | undefined;
+  sectionView?: boolean | undefined;
+  measureMode?: boolean | undefined;
+  measurePoints?: [number, number, number][] | undefined;
+  measureHoverPoints?: [number, number, number][] | undefined;
+  /** Finished measurements that stay in view while measuring. */
+  measurements?: [[number, number, number], [number, number, number]][] | undefined;
+  measureDepthIndex?: number | undefined;
+  moveSelectMode?: boolean | undefined;
+  movePickMode?: boolean | undefined;
+  moveTargetMode?: boolean | undefined;
+  moveTargetPoints?: [number, number, number][] | undefined;
+  wireframeMode?: boolean | undefined;
+  parallelView?: boolean | undefined;
   axisLocks?: { x: boolean; y: boolean; z: boolean };
-  onMeasurePoint?: (point: [number, number, number]) => void;
-  onMeasureHover?: (points: [number, number, number][], cursor: [number, number]) => void;
-  onMoveGrabPoint?: (point: [number, number, number]) => void;
-  onMoveTargetPoint?: () => void;
-  onMoveItemSelected?: (itemId: string) => void;
-  onSelectComponent?: (partId: string, edit: boolean) => void;
-  onMoveComponent?: (cabinetId: string, partId: string, pos: [number, number, number]) => void;
-  onCommitComponent?: () => void;
-  onIsolate?: (itemId: string) => void;
+  onMeasurePoint?: ((point: [number, number, number]) => void) | undefined;
+  onMeasureHover?: ((points: [number, number, number][], cursor: [number, number]) => void) | undefined;
+  onMoveGrabPoint?: ((point: [number, number, number]) => void) | undefined;
+  onMoveTargetPoint?: (() => void) | undefined;
+  onMoveItemSelected?: ((itemId: string) => void) | undefined;
+  onSelectComponent?: ((partId: string, edit: boolean) => void) | undefined;
+  onMoveComponent?: ((cabinetId: string, partId: string, pos: [number, number, number]) => void) | undefined;
+  onCommitComponent?: (() => void) | undefined;
+  onIsolate?: ((itemId: string) => void) | undefined;
 };
 
 /** React Suspense handles pending loads, but unavailable hosted assets also need render fallbacks. */
 class SceneAssetErrorBoundary extends Component<{ fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
-  state = { failed: false };
+  override state = { failed: false };
 
   static getDerivedStateFromError() {
     return { failed: true };
@@ -170,6 +172,26 @@ function MeasureMarker({ point, color, pixels }: { point: [number, number, numbe
   </mesh>;
 }
 
+/** A measured distance: the line, its length and, when it runs at an angle, the width, height and depth parts. */
+function MeasureLine({ a, b, live = false }: { a: [number, number, number]; b: [number, number, number]; live?: boolean }) {
+  const mm = (v: number) => Math.round(v * 1000), length = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+  if (length < 0.0005) return null;
+  const c1: [number, number, number] = [b[0], a[1], a[2]], c2: [number, number, number] = [b[0], a[1], b[2]];
+  const skew = [b[0] - a[0], b[1] - a[1], b[2] - a[2]].filter((v) => Math.abs(v) > 0.0005).length > 1;
+  const tag = (at: [number, number, number], text: string, strong: boolean) => <Html position={at} center zIndexRange={[30, 0]} style={{ pointerEvents: "none" }}><div className={strong ? "whitespace-nowrap rounded-md bg-foreground px-1.5 py-0.5 font-mono text-[11px] font-semibold text-background shadow" : "whitespace-nowrap rounded bg-background/90 px-1 font-mono text-[9px] text-foreground shadow-sm"}>{text}</div></Html>;
+  const mid = (p: [number, number, number], q: [number, number, number]): [number, number, number] => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2];
+  return <group userData={{ helper: true }}>
+    <MeasureMarker point={a} color="#f97316" pixels={10} /><MeasureMarker point={b} color="#f97316" pixels={10} />
+    <Line points={[a, b]} color="#f97316" lineWidth={live ? 1.5 : 2.5} depthTest={false} renderOrder={30} {...(live ? { dashed: true, dashSize: 0.03, gapSize: 0.02 } : {})} />
+    {tag(mid(a, b), `${mm(length)} mm`, true)}
+    {skew && <>
+      {Math.abs(b[0] - a[0]) > 0.0005 && <><Line points={[a, c1]} color="#ef4444" lineWidth={1} depthTest={false} renderOrder={29} />{tag(mid(a, c1), `X ${Math.abs(mm(b[0] - a[0]))}`, false)}</>}
+      {Math.abs(b[2] - a[2]) > 0.0005 && <><Line points={[c1, c2]} color="#3b82f6" lineWidth={1} depthTest={false} renderOrder={29} />{tag(mid(c1, c2), `Z ${Math.abs(mm(b[2] - a[2]))}`, false)}</>}
+      {Math.abs(b[1] - a[1]) > 0.0005 && <><Line points={[c2, b]} color="#22c55e" lineWidth={1} depthTest={false} renderOrder={29} />{tag(mid(c2, b), `Y ${Math.abs(mm(b[1] - a[1]))}`, false)}</>}
+    </>}
+  </group>;
+}
+
 /* ---------- cabinets ---------- */
 
 function Panel({ position, size, material, round = 0, turn = 0, shadow = true, wireColor }: { position: [number, number, number]; size: [number, number, number]; material: MeshStandardMaterial; /** Edge radius (m): eased edges catch the light like real fronts. */ round?: number; turn?: number; shadow?: boolean; wireColor?: string | undefined }) {
@@ -202,7 +224,7 @@ const WIREFRAME_COLORS: Record<Role, string> = {
   carcass: "#22d3ee", interior: "#4ade80", shelf: "#a3e635", back: "#60a5fa", plinth: "#fb7185", front: "#fb923c", glass: "#38bdf8", drawer: "#c084fc", handle: "#facc15", metal: "#eab308", wire: "#e2e8f0", appliance: "#818cf8", steel: "#94a3b8", wood: "#84cc16", white: "#f8fafc", dark: "#f472b6", bottle: "#34d399",
 };
 
-function PartMesh({ part, mats, cabinetId, cabinetCenter, explodeFactor = 0, editable = false, selected = false, measureMode = false, movePickMode = false, sectionView = false, wireframeMode = false, axisLocks, onSelect, onMove, onCommit, onMeasurePoint, onMoveGrabPoint }: { part: Part; mats: Mats; cabinetId: string; cabinetCenter: [number, number, number]; explodeFactor?: number; editable?: boolean; selected?: boolean; measureMode?: boolean; movePickMode?: boolean; sectionView?: boolean; wireframeMode?: boolean; axisLocks?: { x: boolean; y: boolean; z: boolean }; onSelect?: (partId: string, edit: boolean) => void; onMove?: (cabinetId: string, partId: string, pos: [number, number, number]) => void; onCommit?: () => void; onMeasurePoint?: (point: [number, number, number]) => void; onMoveGrabPoint?: (point: [number, number, number]) => void }) {
+function PartMesh({ part, mats, cabinetId, cabinetCenter, explodeFactor = 0, editable = false, selected = false, measureMode = false, movePickMode = false, sectionView = false, wireframeMode = false, axisLocks, onSelect, onMove, onCommit, onMeasurePoint, onMoveGrabPoint }: { part: Part; mats: Mats; cabinetId: string; cabinetCenter: [number, number, number]; explodeFactor?: number | undefined; editable?: boolean | undefined; selected?: boolean | undefined; measureMode?: boolean | undefined; movePickMode?: boolean | undefined; sectionView?: boolean | undefined; wireframeMode?: boolean | undefined; axisLocks?: { x: boolean; y: boolean; z: boolean } | undefined; onSelect?: ((partId: string, edit: boolean) => void) | undefined; onMove?: ((cabinetId: string, partId: string, pos: [number, number, number]) => void) | undefined; onCommit?: (() => void) | undefined; onMeasurePoint?: ((point: [number, number, number]) => void) | undefined; onMoveGrabPoint?: ((point: [number, number, number]) => void) | undefined }) {
   const material = mats(part), pos: [number, number, number] = [0, 1, 2].map((axis) => (part.pos[axis]! + (part.pos[axis]! - cabinetCenter[axis]!) * explodeFactor) / 1000) as [number, number, number], ry = part.ry ?? 0;
   const wireColor = WIREFRAME_COLORS[part.role];
   const size: [number, number, number] = [Math.max(0.001, part.size[0] / 1000), Math.max(0.001, part.size[1] / 1000), Math.max(0.001, part.size[2] / 1000)];
@@ -219,7 +241,7 @@ function PartMesh({ part, mats, cabinetId, cabinetCenter, explodeFactor = 0, edi
   </group>;
 }
 /** A door, flap or drawer: swings about its real hinge line or slides on its runners, easing into place. */
-function Moving({ mover, open, mats, cabinetId, cabinetCenter, explodeFactor = 0, editable = false, selectedComponent, measureMode = false, movePickMode = false, sectionView = false, wireframeMode = false, axisLocks, onSelectComponent, onMoveComponent, onCommitComponent, onMeasurePoint, onMoveGrabPoint }: { mover: Mover; open: boolean; mats: Mats; cabinetId: string; cabinetCenter: [number, number, number]; explodeFactor?: number; editable?: boolean; selectedComponent?: string | null; measureMode?: boolean; movePickMode?: boolean; sectionView?: boolean; wireframeMode?: boolean; axisLocks?: { x: boolean; y: boolean; z: boolean }; onSelectComponent?: (partId: string, edit: boolean) => void; onMoveComponent?: (cabinetId: string, partId: string, pos: [number, number, number]) => void; onCommitComponent?: () => void; onMeasurePoint?: (point: [number, number, number]) => void; onMoveGrabPoint?: (point: [number, number, number]) => void }) {
+function Moving({ mover, open, mats, cabinetId, cabinetCenter, explodeFactor = 0, editable = false, selectedComponent, measureMode = false, movePickMode = false, sectionView = false, wireframeMode = false, axisLocks, onSelectComponent, onMoveComponent, onCommitComponent, onMeasurePoint, onMoveGrabPoint }: { mover: Mover; open: boolean; mats: Mats; cabinetId: string; cabinetCenter: [number, number, number]; explodeFactor?: number | undefined; editable?: boolean | undefined; selectedComponent?: string | null | undefined; measureMode?: boolean | undefined; movePickMode?: boolean | undefined; sectionView?: boolean | undefined; wireframeMode?: boolean | undefined; axisLocks?: { x: boolean; y: boolean; z: boolean } | undefined; onSelectComponent?: ((partId: string, edit: boolean) => void) | undefined; onMoveComponent?: ((cabinetId: string, partId: string, pos: [number, number, number]) => void) | undefined; onCommitComponent?: (() => void) | undefined; onMeasurePoint?: ((point: [number, number, number]) => void) | undefined; onMoveGrabPoint?: ((point: [number, number, number]) => void) | undefined }) {
   const ref = useRef<Group>(null), t = useRef(open ? 1 : 0);
   const m = mover.motion;
   useFrame((_, dt) => {
@@ -584,7 +606,7 @@ export function RoomScene(props: SceneProps) {
       const layoutCorners = room.walls.length >= 3 ? room.walls.flatMap((wall) => [wall.a, wall.b]) : [{ x: b.x, y: b.y }, { x: b.x + b.width, y: b.y }, { x: b.x + b.width, y: b.y + b.height }, { x: b.x, y: b.y + b.height }];
       for (const corner of layoutCorners) for (const height of [0, room.height / 1000]) addCorner(new Vector3(corner.x / 1000, height, corner.y / 1000));
       for (const hit of event.intersections) {
-        if (hit.object.userData.helper || !(hit.object instanceof Mesh) || !(hit.object.geometry instanceof BufferGeometry)) continue;
+        if (hit.object.userData["helper"] || !(hit.object instanceof Mesh) || !(hit.object.geometry instanceof BufferGeometry)) continue;
         const geometry = hit.object.geometry;
         if (/^(Sphere|Cylinder|Cone|Torus|Capsule|Shape)Geometry$/.test(geometry.type)) continue;
         if (!geometry.boundingBox) geometry.computeBoundingBox();
@@ -622,7 +644,8 @@ export function RoomScene(props: SceneProps) {
     {!props.isolatedItemId && scene.decor.filter((d) => d.roomId === room.id).map((decor) => <Decoration key={decor.id} {...props} decor={decor} />)}
     {(props.measureMode || props.movePickMode || props.moveTargetMode) && props.measureHoverPoints?.map((point, index) => <MeasureMarker key={`measure-hover-${index}`} point={point} color={index === props.measureDepthIndex ? "#f97316" : "#06b6d4"} pixels={index === props.measureDepthIndex ? 16 : 9} />)}
     {props.measurePoints?.map((point, index) => <MeasureMarker key={`measure-point-${index}`} point={point} color={index === 0 ? "#f97316" : "#06b6d4"} pixels={12} />)}
-    {props.measurePoints?.length === 2 && <Line points={props.measurePoints} color="#f97316" lineWidth={2} />}
+    {props.measureMode && props.measurements?.map((m, index) => <MeasureLine key={`measure-${index}`} a={m[0]} b={m[1]} />)}
+    {props.measureMode && props.measurePoints?.[0] && props.measureHoverPoints?.[props.measureDepthIndex ?? 0] && <MeasureLine a={props.measurePoints[0]} b={props.measureHoverPoints[props.measureDepthIndex ?? 0]!} live />}
     {!props.isolatedItemId && room.features.filter((f) => ["column", "obstacle"].includes(f.kind)).map((f) => <mesh key={f.id} position={[(f.x + f.width / 2) / 1000, (f.height || room.height) / 2000, (f.y + f.depth / 2) / 1000]} rotation-y={-f.rotation * Math.PI / 180} castShadow receiveShadow><boxGeometry args={[f.width / 1000, (f.height || room.height) / 1000, f.depth / 1000]} />{wireframeMode ? <meshBasicMaterial color="#fb7185" wireframe /> : <meshStandardMaterial color={appearance.wallColor} />}</mesh>)}
     </group>
   </>;

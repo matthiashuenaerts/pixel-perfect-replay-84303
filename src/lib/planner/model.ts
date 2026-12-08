@@ -128,6 +128,45 @@ export const annotationSchema = z.object({
   kind: z.enum(["dim", "text", "leader"]),
   a: point, b: point, text: z.string().max(300).default(""),
 });
+/** Something drawn on a sheet. With `vp` set, its points are in that viewport's model millimetres and it follows the view. */
+export const sheetEntitySchema = z.object({
+  id: z.string().uuid(),
+  kind: z.enum(["line", "polyline", "arrow", "rect", "circle", "cloud", "text", "leader", "dim", "balloon", "image"]),
+  vp: z.string().uuid().nullable().default(null),
+  pts: z.array(point).min(1).max(200),
+  text: z.string().max(2000).default(""),
+  /** Text height in paper mm. */
+  size: z.number().min(0.5).max(100).default(3),
+  color: z.string().max(20).default("#1a1a1a"),
+  weight: z.number().min(0.05).max(5).default(0.25),
+  dash: z.enum(["solid", "dashed", "dotted", "center"]).default("solid"),
+  fill: z.enum(["none", "white", "tint"]).default("none"),
+  /** Dimension: aligned, horizontal or vertical. Number balloon: circle, square or hexagon. */
+  style: z.string().max(20).default(""),
+  /** Distance of a dimension line from its first point, in paper mm. */
+  offset: z.number().finite().default(8),
+  rot: z.number().finite().default(0),
+  layer: z.string().max(40).default("0"),
+  /** Storage path of a placed picture. */
+  src: z.string().max(400).default(""),
+});
+/** A window on the sheet that shows the model at a scale. */
+export const viewportSchema = z.object({
+  id: z.string().uuid(), x: z.number().finite(), y: z.number().finite(), w: z.number().positive(), h: z.number().positive(),
+  source: z.enum(["plan", "wall", "section", "table"]), roomId: z.string().uuid(), wallId: z.string().nullable().default(null),
+  /** Section: the slice runs where this axis equals `pos`; `flip` looks the other way. */
+  axis: z.enum(["x", "y"]).default("x"), pos: z.number().finite().default(0), flip: z.boolean().default(false),
+  scale: z.number().min(0.5).max(2000).default(20), cx: z.number().finite().default(0), cy: z.number().finite().default(0),
+  locked: z.boolean().default(false), border: z.boolean().default(true), dims: z.boolean().default(true), numbers: z.boolean().default(true),
+  title: z.string().max(120).default(""), start: z.number().int().nonnegative().default(0),
+});
+export const layoutSchema = z.object({
+  id: z.string().uuid(), roomId: z.string().uuid(), name: z.string().min(1).max(80),
+  paper: z.enum(["A4", "A3", "A2", "A1", "A0"]).default("A3"), portrait: z.boolean().default(false), titleBlock: z.boolean().default(true),
+  fields: z.object({ title: z.string().max(120).default(""), number: z.string().max(40).default(""), drawnBy: z.string().max(60).default(""), checkedBy: z.string().max(60).default(""), date: z.string().max(40).default("") }).default({ title: "", number: "", drawnBy: "", checkedBy: "", date: "" }),
+  viewports: z.array(viewportSchema).max(40).default([]),
+  entities: z.array(sheetEntitySchema).max(2000).default([]),
+});
 export const sceneSchema = z.object({
   schemaVersion: z.literal(1),
   rooms: z.array(roomSchema).min(1).max(50),
@@ -138,6 +177,9 @@ export const sceneSchema = z.object({
   appearance: appearanceSchema.default(() => appearanceSchema.parse({})),
   cameras: z.array(z.object({ id: z.string().uuid(), name: z.string(), roomId: z.string().uuid(), position: z.tuple([z.number(), z.number(), z.number()]), target: z.tuple([z.number(), z.number(), z.number()]), fov: z.number().min(15).max(100) })).max(50).default([]),
   annotations: z.array(annotationSchema).max(1000).default([]),
+  /** Paper space: the user's own sheets with viewports, annotations and pictures. */
+  layouts: z.array(layoutSchema).max(200).default([]),
+  sheetLayers: z.array(z.object({ name: z.string().min(1).max(40), visible: z.boolean().default(true), locked: z.boolean().default(false) })).max(40).default([]),
   /** Doors and drawers standing open, as "<cabinet id>:<component id>". */
   open: z.array(z.string().max(120)).max(5000).default([]),
   /** Cabinet configurations saved for reuse in this project. */
@@ -162,6 +204,9 @@ export type Scene = z.infer<typeof sceneSchema>;
 export type FinishModel = z.infer<typeof finishModelSchema>;
 export type Decor = z.infer<typeof decorSchema>;
 export type Annotation = z.infer<typeof annotationSchema>;
+export type SheetEntity = z.infer<typeof sheetEntitySchema>;
+export type Viewport = z.infer<typeof viewportSchema>;
+export type Layout = z.infer<typeof layoutSchema>;
 export type Snapshot = Placed["snapshot"];
 export const STATUSES = [
   "lead",

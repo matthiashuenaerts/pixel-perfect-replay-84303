@@ -92,7 +92,7 @@ export function surfaceTexture(kind: SurfaceKind, color: string): CanvasTexture 
   let base = cache.get(key);
   if (!base) {
     if (cache.size > 60) { const first = cache.keys().next().value; if (first) cache.delete(first); }
-    base = new CanvasTexture(draw(kind, color)); base.colorSpace = SRGBColorSpace; base.wrapS = base.wrapT = RepeatWrapping; base.anisotropy = 8;
+    base = new CanvasTexture(draw(kind, color)); base.colorSpace = SRGBColorSpace; base.wrapS = base.wrapT = RepeatWrapping; base.anisotropy = 16;
     cache.set(key, base);
   }
   const texture = base.clone(); texture.needsUpdate = true;

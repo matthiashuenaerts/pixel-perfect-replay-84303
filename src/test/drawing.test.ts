@@ -39,3 +39,44 @@ describe("production drawings", () => {
     expect(Math.round((found[0]?.u1 ?? 0) - (found[0]?.u0 ?? 0))).toBe(900);
   });
 });
+
+import { copyLayout, fitViewport, sectionCut, sheetSize, standardLayouts, toModel, toPaper } from "@/lib/planner/drawing";
+import { rectangleRoom as paperRoom, sceneSchema as paperScene } from "@/lib/planner/model";
+
+describe("paper space", () => {
+  const room = paperRoom("Kitchen", 4500, 3500, 2600);
+  it("makes a floor plan, one elevation per wall and a cabinet list as the starting sheets", () => {
+    const sheets = standardLayouts(room, []);
+    expect(sheets.map((s) => s.name)).toEqual(["Floor plan", "Elevation wall 1", "Elevation wall 2", "Elevation wall 3", "Elevation wall 4", "Cabinet list"]);
+    expect(paperScene.safeParse({ schemaVersion: 1, rooms: [room], items: [], layouts: sheets }).success).toBe(true);
+  });
+  it("maps paper points to model points and back through a viewport", () => {
+    const vp = standardLayouts(room, [])[0]?.viewports[0];
+    expect(vp).toBeDefined();
+    if (!vp) return;
+    const back = toPaper(vp, toModel(vp, { x: 100, y: 80 }));
+    expect(back.x).toBeCloseTo(100);
+    expect(back.y).toBeCloseTo(80);
+    expect(toModel(vp, { x: vp.x + vp.w / 2, y: vp.y + vp.h / 2 })).toEqual({ x: 2250, y: 1750 });
+  });
+  it("fits the model at a standard scale", () => {
+    const vp = standardLayouts(room, [])[0]?.viewports[0];
+    if (!vp) return;
+    expect(fitViewport(room, [], { ...vp, w: 100, h: 80, dims: false }).scale).toBe(50);
+  });
+  it("turns the paper for portrait sheets", () => {
+    expect(sheetSize({ paper: "A3", portrait: false })).toEqual({ w: 420, h: 297 });
+    expect(sheetSize({ paper: "A3", portrait: true })).toEqual({ w: 297, h: 420 });
+  });
+  it("slices a room: nothing is cut where no cabinet stands", () => {
+    expect(sectionCut(room, [], "x", 2250, false)).toEqual({ width: 3500, boxes: [] });
+    expect(sectionCut(room, [], "y", 1000, false).width).toBe(4500);
+  });
+  it("keeps notes tied to their view when a sheet is copied", () => {
+    const sheet = standardLayouts(room, [], [{ id: crypto.randomUUID(), roomId: room.id, sheet: "plan", kind: "text", a: { x: 10, y: 10 }, b: { x: 10, y: 10 }, text: "Check" }])[0];
+    if (!sheet) return;
+    const copy = copyLayout(sheet, "Copy");
+    expect(copy.entities[0]?.vp).toBe(copy.viewports[0]?.id);
+    expect(copy.viewports[0]?.id).not.toBe(sheet.viewports[0]?.id);
+  });
+});

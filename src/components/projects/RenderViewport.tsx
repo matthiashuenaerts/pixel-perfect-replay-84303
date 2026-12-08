@@ -9,7 +9,7 @@ import type { Scene } from "@/lib/planner/model";
 
 export type CameraView = { position: [number, number, number]; target: [number, number, number]; fov: number };
 export type ViewPreset = "3d" | "front" | "back" | "left" | "right" | "top" | "bottom" | "inside";
-export type ViewportApi = { capture: () => Promise<Blob>; camera: () => CameraView; restore: (view: Scene["cameras"][number] | CameraView) => void; frame: (target: [number, number, number], dimensions: [number, number, number]) => void; view: (preset: ViewPreset) => void; floorPoint: (clientX: number, clientY: number) => { x: number; y: number } | null };
+export type ViewportApi = { capture: () => Promise<Blob>; camera: () => CameraView; restore: (view: Scene["cameras"][number] | CameraView) => void; frame: (target: [number, number, number], dimensions: [number, number, number]) => void; /** Zoom by a factor; below 1 comes closer. */ zoom: (factor: number) => void; view: (preset: ViewPreset) => void; floorPoint: (clientX: number, clientY: number) => { x: number; y: number } | null };
 type SectionPlane = { axis: "x" | "y" | "z"; position: number; flip: boolean } | null;
 type Props = { target: [number, number, number]; rendering: boolean; samples: number; width: number; fov: number; projection: "perspective" | "parallel"; section: SectionPlane; measureMode: boolean; onApi: (api: ViewportApi | null) => void; onProgress: (count: number) => void; onError: (message: string) => void; onReady: () => void };
 
@@ -19,6 +19,8 @@ export function RenderViewport({ target, rendering, samples, width, fov, project
   const perspectiveCamera = useRef(camera instanceof PerspectiveCamera ? camera : null), parallelCamera = useMemo(() => new OrthographicCamera(-1, 1, 1, -1, 0.05, 100), []), parallelHeight = useRef(2);
   const sectionPlane = useMemo(() => new Plane(new Vector3(1, 0, 0), 0), []);
   const starting = useRef(false), progressAt = useRef(0);
+  /** Camera move in progress: views glide to their place instead of jumping. */
+  const fly = useRef<{ position: Vector3; target: Vector3 } | null>(null);
   const ready = useRef(false);
   useEffect(() => {
     if (camera instanceof PerspectiveCamera) { camera.fov = fov; camera.updateProjectionMatrix(); }
@@ -65,7 +67,7 @@ export function RenderViewport({ target, rendering, samples, width, fov, project
       const hit = raycaster.intersectObjects(scene.children, true).find((intersection) => {
         let object: Object3D | null = intersection.object;
         while (object && object !== scene) {
-          if (!object.visible || object.userData.helper || object.userData.noOrbitPivot) return false;
+          if (!object.visible || object.userData["helper"] || object.userData["noOrbitPivot"]) return false;
           object = object.parent;
         }
         return true;
@@ -74,33 +76,43 @@ export function RenderViewport({ target, rendering, samples, width, fov, project
       controls.current.target.copy(hit.point);
       controls.current.update();
     };
+    const stopFly = () => { fly.current = null; };
     gl.domElement.addEventListener("pointerdown", setOrbitPivot);
+    gl.domElement.addEventListener("pointerdown", stopFly);
+    gl.domElement.addEventListener("wheel", stopFly, { passive: true });
     onApi({
       capture: () => new Promise((resolve, reject) => {
         if (!rendering) gl.render(scene, camera);
         (rendering ? despeckle(gl.domElement) : gl.domElement).toBlob((blob) => blob ? resolve(blob) : reject(new Error("The image could not be captured")), "image/png");
       }),
       camera: () => ({ position: camera.position.toArray() as [number, number, number], target: (controls.current?.target ?? new Vector3(...target)).toArray() as [number, number, number], fov: camera instanceof PerspectiveCamera ? camera.fov : 50 }),
-      restore: (view) => { camera.position.fromArray(view.position); controls.current?.target.fromArray(view.target); if (camera instanceof PerspectiveCamera) { camera.fov = view.fov; camera.updateProjectionMatrix(); } controls.current?.update(); },
+      restore: (view) => { if (camera instanceof PerspectiveCamera) { camera.fov = view.fov; camera.updateProjectionMatrix(); } fly.current = { position: new Vector3(...view.position), target: new Vector3(...view.target) }; },
+      zoom: (factor) => {
+        const t = controls.current?.target ?? new Vector3(...target);
+        if (camera instanceof OrthographicCamera) { camera.zoom = Math.min(60, Math.max(0.15, camera.zoom / factor)); camera.updateProjectionMatrix(); controls.current?.update(); return; }
+        const from = fly.current?.position ?? camera.position, offset = from.clone().sub(t), length = Math.min(30, Math.max(0.05, offset.length() * factor));
+        fly.current = { position: t.clone().add(offset.setLength(length)), target: t.clone() };
+      },
       frame: (center, dimensions) => {
         const t = new Vector3(...center), fovRad = (camera instanceof PerspectiveCamera ? camera.fov : 50) * Math.PI / 180;
         const dist = Math.max(0.8, (Math.max(...dimensions) * 0.72) / Math.tan(fovRad / 2));
-        controls.current?.target.copy(t);
-        camera.position.set(t.x + dist * 0.62, t.y + dist * 0.42, t.z + dist * 0.72);
-        if (camera instanceof OrthographicCamera) { camera.zoom = Math.min((camera.right - camera.left) / (dimensions[0] * 1.3), (camera.top - camera.bottom) / (dimensions[1] * 1.3)); camera.updateProjectionMatrix(); }
-        controls.current?.update();
+        const dir = camera.position.clone().sub(controls.current?.target ?? t);
+        if (dir.lengthSq() < 1e-6) dir.set(0.62, 0.42, 0.72);
+        fly.current = { position: t.clone().add(dir.setLength(dist)), target: t };
+        if (camera instanceof OrthographicCamera) { camera.zoom = Math.min((camera.right - camera.left) / (Math.max(dimensions[0], dimensions[2]) * 1.3), (camera.top - camera.bottom) / (dimensions[1] * 1.3)); camera.updateProjectionMatrix(); }
       },
       view: (preset) => {
         const t = controls.current?.target ?? new Vector3(...target), dist = Math.max(0.8, camera.position.distanceTo(t));
-        if (preset === "top") camera.position.set(t.x, t.y + dist, t.z + 0.001);
-        else if (preset === "bottom") camera.position.set(t.x, t.y - dist, t.z + 0.001);
-        else if (preset === "front") camera.position.set(t.x, t.y, t.z + dist);
-        else if (preset === "back") camera.position.set(t.x, t.y, t.z - dist);
-        else if (preset === "left") camera.position.set(t.x - dist, t.y, t.z);
-        else if (preset === "right") camera.position.set(t.x + dist, t.y, t.z);
-        else if (preset === "inside") camera.position.set(t.x, t.y + dist * 0.12, t.z + dist * 0.58);
-        else camera.position.set(t.x + dist * 0.62, t.y + dist * 0.42, t.z + dist * 0.72);
-        controls.current?.update();
+        const to = new Vector3();
+        if (preset === "top") to.set(t.x, t.y + dist, t.z + 0.001);
+        else if (preset === "bottom") to.set(t.x, t.y - dist, t.z + 0.001);
+        else if (preset === "front") to.set(t.x, t.y, t.z + dist);
+        else if (preset === "back") to.set(t.x, t.y, t.z - dist);
+        else if (preset === "left") to.set(t.x - dist, t.y, t.z);
+        else if (preset === "right") to.set(t.x + dist, t.y, t.z);
+        else if (preset === "inside") to.set(t.x, t.y + dist * 0.12, t.z + dist * 0.58);
+        else to.set(t.x + dist * 0.62, t.y + dist * 0.42, t.z + dist * 0.72);
+        fly.current = { position: to, target: t.clone() };
       },
       floorPoint: (clientX, clientY) => {
         const r = gl.domElement.getBoundingClientRect(), ray = new Raycaster();
@@ -109,7 +121,7 @@ export function RenderViewport({ target, rendering, samples, width, fov, project
         return p ? { x: Math.round(p.x * 1000), y: Math.round(p.z * 1000) } : null;
       },
     });
-    return () => { gl.domElement.removeEventListener("pointerdown", setOrbitPivot); onApi(null); };
+    return () => { gl.domElement.removeEventListener("pointerdown", setOrbitPivot); gl.domElement.removeEventListener("pointerdown", stopFly); gl.domElement.removeEventListener("wheel", stopFly); onApi(null); };
   }, [gl, scene, camera, rendering, measureMode, target, onApi]);
   useEffect(() => {
     if (!rendering) return;
@@ -144,13 +156,15 @@ export function RenderViewport({ target, rendering, samples, width, fov, project
         const calm = (m: Material) => { const e = m as Material & { emissiveIntensity?: number }; if ((e.emissiveIntensity ?? 0) <= 1) return m; const c = m.clone() as typeof e; c.emissiveIntensity = 1; return c; };
         object.material = Array.isArray(object.material) ? object.material.map(calm) : calm(object.material as Material);
       });
-      const pt = new WebGLPathTracer(gl); pt.bounces = 8; pt.transmissiveBounces = 6; pt.filterGlossyFactor = 0.6; pt.renderDelay = 0; pt.fadeDuration = 0; pt.minSamples = 1; pt.tiles.set(2, 2); pt.textureSize.set(1024, 1024);
+      const pt = new WebGLPathTracer(gl); pt.bounces = 10; pt.transmissiveBounces = 10; pt.filterGlossyFactor = 0.5; pt.renderDelay = 0; pt.fadeDuration = 0; pt.minSamples = 1; pt.tiles.set(width > 2000 ? 4 : 3, width > 2000 ? 4 : 3); pt.textureSize.set(2048, 2048);
       const { DenoiseMaterial } = await import("three-gpu-pathtracer");
       const quad = new FullScreenQuad(new DenoiseMaterial({ blending: CustomBlending, premultipliedAlpha: gl.getContextAttributes()?.premultipliedAlpha ?? true }));
       denoise = quad;
       pt.renderToCanvasCallback = (target, renderer, source) => {
         const m = quad.material as InstanceType<typeof DenoiseMaterial> & { sigma: number; threshold: number; kSigma: number; map: unknown; opacity: number };
-        m.sigma = 2.5; m.threshold = 0.06; m.kSigma = 1; m.opacity = (source.material as Material).opacity; m.map = target.texture;
+        // Smoothing fades as the image settles, so the finished render keeps its fine detail.
+        const done = Math.min(1, pt.samples / samples);
+        m.sigma = 3 - 2.2 * done; m.threshold = 0.08 - 0.055 * done; m.kSigma = 1; m.opacity = (source.material as Material).opacity; m.map = target.texture;
         const auto = renderer.autoClear; renderer.autoClear = false; quad.render(renderer); renderer.autoClear = auto;
       };
       tracer.current = pt;
@@ -164,14 +178,19 @@ export function RenderViewport({ target, rendering, samples, width, fov, project
     return () => { cancelled = true; tracer.current?.dispose(); tracer.current = null; environment?.dispose(); view.map?.dispose(); denoise?.material.dispose(); denoise?.dispose(); starting.current = false; gl.setPixelRatio(pixelRatio); gl.setSize(size.width, size.height, false); };
   }, [rendering, samples, width, gl, scene, camera, size.width, size.height, onError]);
   useFrame((state) => {
-    const pt = tracer.current;
+    const pt = tracer.current, goal = fly.current;
+    if (goal && !rendering && controls.current) {
+      camera.position.lerp(goal.position, 0.2); controls.current.target.lerp(goal.target, 0.2);
+      if (camera.position.distanceTo(goal.position) < 0.004 && controls.current.target.distanceTo(goal.target) < 0.004) { camera.position.copy(goal.position); controls.current.target.copy(goal.target); fly.current = null; }
+      controls.current.update();
+    }
     if (rendering && pt && !starting.current) {
       if (pt.samples < samples) pt.renderSample();
       if (performance.now() - progressAt.current > 500) { onProgress(Math.floor(pt.samples)); progressAt.current = performance.now(); }
     } else gl.render(scene, camera);
     if (!ready.current && state.clock.elapsedTime > 0.1) { ready.current = true; onReady(); }
   }, 1);
-  return <OrbitControls ref={controls} makeDefault target={target} enabled={!rendering} mouseButtons={{ LEFT: MOUSE.ROTATE, MIDDLE: MOUSE.PAN, RIGHT: MOUSE.PAN }} zoomSpeed={1.6} minDistance={0.3} maxDistance={30} minPolarAngle={0.01} maxPolarAngle={Math.PI - 0.01} enableDamping dampingFactor={0.12} />;
+  return <OrbitControls ref={controls} makeDefault target={target} enabled={!rendering} mouseButtons={{ LEFT: MOUSE.ROTATE, MIDDLE: MOUSE.PAN, RIGHT: MOUSE.PAN }} zoomToCursor zoomSpeed={1.15} minDistance={0.05} maxDistance={30} minZoom={0.15} maxZoom={60} minPolarAngle={0.01} maxPolarAngle={Math.PI - 0.01} enableDamping dampingFactor={0.12} />;
 }
 /** Replaces single stray bright pixels (left over light noise) with the tone of their surroundings. */
 function despeckle(source: HTMLCanvasElement): HTMLCanvasElement {

@@ -56,7 +56,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { CabinetElevation } from "@/components/app/CabinetElevation";
 import { WallElevation } from "./WallElevation";
 import { FinishModels } from "./FinishModels";
-import { Drawings } from "./Drawings";
+import { PaperSpace } from "./PaperSpace";
 import { CabinetConfigurator } from "./CabinetConfigurator";
 import { PRESETS, PRESET_GROUPS, NL_MOUNT, presetConfig, cabinetName, dutchName, countComponents } from "@/lib/planner/cabinet";
 import { isCabinet } from "@/lib/planner/cabinet-item";
@@ -930,7 +930,7 @@ export function ProjectEditor({ project }: { project: Project }) {
               />
             </Suspense>
           ) : view === "drawing" ? (
-            <Drawings scene={scene} room={room} readonly={!manage} onChange={commit} meta={{ company: org.name, project: project.name, address: project.address ?? "", revision: version }} />
+            <PaperSpace scene={scene} room={room} readonly={!manage} orgId={project.organization_id} projectId={project.id} onChange={commit} meta={{ company: org.name, project: project.name, address: project.address ?? "", revision: version }} />
           ) : view === "3d" ? (
             <Suspense fallback={<Skeleton className="h-full w-full" />}><RoomStudio scene={scene} room={room} materials={materials.data ?? []} selected={selected} readonly={!manage} orgId={project.organization_id} projectId={project.id} onChange={commit} onSelect={select} onDropItem={addLibrary} onCountertop={worktops} onRotate={rotateSelection} onDuplicate={duplicateSelection} onRemove={remove} onMoveMode={() => setTab("build")} open={openParts} onOpen={setOpenParts} panel={STUDIO_PANEL[tab] ?? null} /></Suspense>
           ) : (

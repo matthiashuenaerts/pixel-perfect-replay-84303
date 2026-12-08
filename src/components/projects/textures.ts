@@ -22,7 +22,7 @@ function load(kind: PbrKind): Promise<PbrSet | null> {
       ? Promise.all(urls.map((u) => loader.loadAsync(u ?? ""))).then((loaded) => {
           const [map, normalMap, roughnessMap] = loaded;
           if (!map || !normalMap || !roughnessMap) return null;
-          for (const t of loaded) { t.wrapS = t.wrapT = RepeatWrapping; t.anisotropy = 8; }
+          for (const t of loaded) { t.wrapS = t.wrapT = RepeatWrapping; t.anisotropy = 16; }
           map.colorSpace = SRGBColorSpace;
           return { map, normalMap, roughnessMap, size: sizes[kind]?.size ?? 2 };
         }).catch(() => null)
