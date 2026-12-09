@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { newScene, rectangleRoom, sceneSchema, type Placed } from "@/lib/planner/model";
-import { alignItemAnchor, canAttachItem, collides, fixGaps, itemAttachment, resolveItemAttachments, snapPoint, snapPlacement, syncItemAttachments, wallPairs, moveJunction } from "@/lib/planner/geometry";
+import { alignItemAnchor, canAttachItem, collides, hangItem, isSkew, itemLocalPoint, fixGaps, itemAttachment, resolveItemAttachments, snapPoint, snapPlacement, syncItemAttachments, wallPairs, moveJunction } from "@/lib/planner/geometry";
 import { convertDxf, parseDxf } from "@/lib/planner/dxf";
 const room = rectangleRoom("Kitchen", 4500, 3500, 2600);
 const snapshot = {
@@ -221,4 +221,19 @@ describe("DXF review processing", () => {
     ).toHaveLength(0));
   it("requires a positive confirmed scale", () =>
     expect(() => convertDxf(parseDxf(dxf), 0, { WALLS: "wall" })).toThrow("positive import scale"));
+});
+
+describe("hanging a cabinet by a grab point", () => {
+  const cabinet = { id: "a", x: 1000, y: 2000, z: 0, w: 600, h: 720, d: 560, rotation: 0 } as unknown as Parameters<typeof hangItem>[0];
+  it("puts the grab point on the target", () => {
+    const grab = itemLocalPoint(cabinet, { x: 1600, y: 2000, z: 0 });
+    expect(grab).toEqual([600, 0, 0]);
+    expect(hangItem(cabinet, grab, { x: 3000, y: 500, z: 0 }, 0)).toMatchObject({ x: 2400, y: 500, z: 0, rotation: 0 });
+  });
+  it("turns around the grab point per quarter", () => {
+    expect(hangItem(cabinet, [600, 0, 0], { x: 3000, y: 500, z: 0 }, 90)).toMatchObject({ x: 3000, y: -100, rotation: 90 });
+  });
+  it("lines up only with slanted lines", () => {
+    expect(isSkew(0)).toBe(false); expect(isSkew(-90)).toBe(false); expect(isSkew(180)).toBe(false); expect(isSkew(30)).toBe(true); expect(isSkew(-135)).toBe(true);
+  });
 });

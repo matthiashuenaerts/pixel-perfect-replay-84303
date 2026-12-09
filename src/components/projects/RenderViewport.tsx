@@ -60,26 +60,57 @@ export function RenderViewport({ target, rendering, samples, width, fov, project
     return () => { gl.clippingPlanes = previousClippingPlanes; gl.localClippingEnabled = previousLocalClipping; };
   }, [gl, section, sectionPlane]);
   useEffect(() => {
-    const setOrbitPivot = (event: PointerEvent) => {
-      if (event.button !== 0 || rendering || measureMode) return;
-      const bounds = gl.domElement.getBoundingClientRect(), raycaster = new Raycaster();
-      raycaster.setFromCamera(new Vector2(((event.clientX - bounds.left) / bounds.width) * 2 - 1, -((event.clientY - bounds.top) / bounds.height) * 2 + 1), camera);
-      const hit = raycaster.intersectObjects(scene.children, true).find((intersection) => {
-        let object: Object3D | null = intersection.object;
-        while (object && object !== scene) {
-          if (!object.visible || object.userData["helper"] || object.userData["noOrbitPivot"]) return false;
-          object = object.parent;
-        }
-        return true;
-      });
-      if (!hit || !controls.current) return;
-      controls.current.target.copy(hit.point);
-      controls.current.update();
+    // Turning happens around the point under the pointer. The camera and its focus turn together around that
+    // point, so the picture stays where it is when the button goes down and only then starts to turn.
+    const el = gl.domElement, up = new Vector3(0, 1, 0);
+    let turn: { id: number; x: number; y: number; pivot: Vector3 } | null = null;
+    const startTurn = (event: PointerEvent) => {
+      fly.current = null;
+      const orbit = controls.current;
+      if (event.button !== 0 || event.pointerType === "touch" || rendering || !orbit) return;
+      const pivot = orbit.target.clone();
+      if (!measureMode) {
+        const bounds = el.getBoundingClientRect(), raycaster = new Raycaster();
+        raycaster.setFromCamera(new Vector2(((event.clientX - bounds.left) / bounds.width) * 2 - 1, -((event.clientY - bounds.top) / bounds.height) * 2 + 1), camera);
+        const hit = raycaster.intersectObjects(scene.children, true).find((intersection) => {
+          let object: Object3D | null = intersection.object;
+          while (object && object !== scene) {
+            if (!object.visible || object.userData["helper"] || object.userData["noOrbitPivot"]) return false;
+            object = object.parent;
+          }
+          return true;
+        });
+        if (hit) pivot.copy(hit.point);
+      }
+      turn = { id: event.pointerId, x: event.clientX, y: event.clientY, pivot };
     };
+    const doTurn = (event: PointerEvent) => {
+      const orbit = controls.current;
+      if (!turn || event.pointerId !== turn.id) return;
+      if (!(event.buttons & 1)) { turn = null; return; }
+      const dx = event.clientX - turn.x, dy = event.clientY - turn.y;
+      turn.x = event.clientX; turn.y = event.clientY;
+      if (!orbit || !orbit.enabled || (!dx && !dy)) return;
+      const speed = 2 * Math.PI / Math.max(1, el.clientHeight);
+      const view = camera.position.clone().sub(orbit.target), polar = view.angleTo(up);
+      const nextPolar = Math.min(Math.PI - 0.01, Math.max(0.01, polar - dy * speed));
+      const side = view.clone().cross(up);
+      const around = (point: Vector3) => {
+        point.sub(turn!.pivot);
+        if (side.lengthSq() > 1e-10) point.applyAxisAngle(side.clone().normalize(), polar - nextPolar);
+        point.applyAxisAngle(up, -dx * speed);
+        return point.add(turn!.pivot);
+      };
+      around(camera.position); around(orbit.target);
+      orbit.update();
+    };
+    const endTurn = () => { turn = null; };
     const stopFly = () => { fly.current = null; };
-    gl.domElement.addEventListener("pointerdown", setOrbitPivot);
-    gl.domElement.addEventListener("pointerdown", stopFly);
-    gl.domElement.addEventListener("wheel", stopFly, { passive: true });
+    el.addEventListener("pointerdown", startTurn);
+    window.addEventListener("pointermove", doTurn);
+    window.addEventListener("pointerup", endTurn);
+    window.addEventListener("pointercancel", endTurn);
+    el.addEventListener("wheel", stopFly, { passive: true });
     onApi({
       capture: () => new Promise((resolve, reject) => {
         if (!rendering) gl.render(scene, camera);
@@ -121,7 +152,7 @@ export function RenderViewport({ target, rendering, samples, width, fov, project
         return p ? { x: Math.round(p.x * 1000), y: Math.round(p.z * 1000) } : null;
       },
     });
-    return () => { gl.domElement.removeEventListener("pointerdown", setOrbitPivot); gl.domElement.removeEventListener("pointerdown", stopFly); gl.domElement.removeEventListener("wheel", stopFly); onApi(null); };
+    return () => { el.removeEventListener("pointerdown", startTurn); window.removeEventListener("pointermove", doTurn); window.removeEventListener("pointerup", endTurn); window.removeEventListener("pointercancel", endTurn); el.removeEventListener("wheel", stopFly); onApi(null); };
   }, [gl, scene, camera, rendering, measureMode, target, onApi]);
   useEffect(() => {
     if (!rendering) return;
@@ -190,7 +221,7 @@ export function RenderViewport({ target, rendering, samples, width, fov, project
     } else gl.render(scene, camera);
     if (!ready.current && state.clock.elapsedTime > 0.1) { ready.current = true; onReady(); }
   }, 1);
-  return <OrbitControls ref={controls} makeDefault target={target} enabled={!rendering} mouseButtons={{ LEFT: MOUSE.ROTATE, MIDDLE: MOUSE.PAN, RIGHT: MOUSE.PAN }} zoomToCursor zoomSpeed={1.15} minDistance={0.05} maxDistance={30} minZoom={0.15} maxZoom={60} minPolarAngle={0.01} maxPolarAngle={Math.PI - 0.01} enableDamping dampingFactor={0.12} />;
+  return <OrbitControls ref={controls} makeDefault target={target} enabled={!rendering} mouseButtons={{ LEFT: -1 as unknown as MOUSE, MIDDLE: MOUSE.PAN, RIGHT: MOUSE.PAN }} zoomToCursor zoomSpeed={1.15} minDistance={0.05} maxDistance={30} minZoom={0.15} maxZoom={60} minPolarAngle={0.01} maxPolarAngle={Math.PI - 0.01} enableDamping dampingFactor={0.12} />;
 }
 /** Replaces single stray bright pixels (left over light noise) with the tone of their surroundings. */
 function despeckle(source: HTMLCanvasElement): HTMLCanvasElement {

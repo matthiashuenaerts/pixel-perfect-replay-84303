@@ -13,7 +13,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { uploadProjectFile } from "@/lib/projects";
 import type { Material } from "@/lib/library";
 import { appearanceSchema, type Scene, type Room, type Decor } from "@/lib/planner/model";
-import { alignItemAnchor, bounds, canAttachItem, edgeGap, footprint, itemAttachment, itemCenter, resolveItemAttachments, resizeEdge, resizePlaced, surfaceHeight, syncItemAttachments, type Edge } from "@/lib/planner/geometry";
+import { bounds, edgeGap, hangItem, isSkew, itemLocalPoint, itemCenter, resolveItemAttachments, resizeEdge, resizePlaced, surfaceHeight, syncItemAttachments, type Edge } from "@/lib/planner/geometry";
 import { DECOR, DECOR_CATEGORIES, decorEntry, type DecorCategory } from "@/lib/planner/decor";
 import { RoomScene, type SurfacePalette } from "./RoomScene";
 import { buildCabinet, cabinetName, deriveConfig, type Mover, type Part } from "@/lib/planner/cabinet";
@@ -21,17 +21,16 @@ import { openKeys } from "@/lib/planner/cabinet-item";
 import { RenderViewport, type CameraView, type ViewportApi, type ViewPreset } from "./RenderViewport";
 
 type Props = { scene: Scene; room: Room; materials: Material[]; projectId: string; orgId: string; selected: string[]; readonly: boolean; onChange: (scene: Scene) => void; onSelect: (id: string, add?: boolean) => void; onDropItem: (id: string, p: { x: number; y: number }) => void; onCountertop: (mode: "auto" | "piece") => void; onRotate: (deg: number) => void; onDuplicate: () => void; onRemove: () => void; /** Switch the project workspace to the build inspector. */ onMoveMode?: () => void; /** Doors and drawers standing open. */ open: string[]; onOpen: (next: string[]) => void; panel?: "build" | "room" | "decor" | "render" | null };
-type MoveStep = "idle" | "choose-item" | "choose-method" | "choose-reference" | "grab" | "target" | "offset";
+type MoveStep = "idle" | "choose-item" | "grab" | "target";
 export function RoomStudio(props: Props) {
   const { scene, room, readonly, onChange, onMoveMode } = props;
   const selectedKey = props.selected.join(",");
   const [urls, setUrls] = useState<Record<string, string>>({}), [renderUrls, setRenderUrls] = useState<Record<string, string>>({});
   const [rendering, setRendering] = useState(false), [progress, setProgress] = useState(0), [samples, setSamples] = useState(256), [width, setWidth] = useState(1920), [fov, setFov] = useState(50), [busy, setBusy] = useState(false), [ready, setReady] = useState(false), [showroom, setShowroom] = useState(false), [cameraName, setCameraName] = useState("");
   const [tab, setTab] = useState("build"); const panel = props.panel === undefined ? tab : props.panel;
-  const [moveStep, setMoveStep] = useState<MoveStep>("idle"), [moveMethod, setMoveMethod] = useState<"manual" | "reference">("manual");
-  const [moveItemId, setMoveItemId] = useState<string | null>(null), [moveReferenceId, setMoveReferenceId] = useState<string | null>(null);
-  const [moveGrabPoint, setMoveGrabPoint] = useState<[number, number, number] | null>(null), [pendingMoveItem, setPendingMoveItem] = useState<Scene["items"][number] | null>(null);
-  const [moveOffset, setMoveOffset] = useState<[number, number, number]>([0, 0, 0]);
+  const [moveStep, setMoveStep] = useState<MoveStep>("idle"), [moveItemId, setMoveItemId] = useState<string | null>(null);
+  /** Grab point in the cabinet's own millimetres, the pointer's place in the room (m) and extra quarter turns. */
+  const [moveGrab, setMoveGrab] = useState<[number, number, number] | null>(null), [moveCursor, setMoveCursor] = useState<[number, number, number] | null>(null), [moveTurn, setMoveTurn] = useState(0);
   const [moveDistanceMode, setMoveDistanceMode] = useState(false), [moveEdgeAxis, setMoveEdgeAxis] = useState<"x" | "y" | "z">("x"), [moveEdgeSign, setMoveEdgeSign] = useState<1 | -1>(1), [moveEdgeDistance, setMoveEdgeDistance] = useState(0);
   const api = useRef<ViewportApi | null>(null), container = useRef<HTMLDivElement>(null), inspector = useRef<HTMLElement>(null);
   const savedCamera = useRef<CameraView | null>(null);
@@ -75,67 +74,70 @@ export function RoomStudio(props: Props) {
     document.addEventListener("fullscreenchange", listener); return () => document.removeEventListener("fullscreenchange", listener);
   }, []);
   useEffect(() => {
-    if (!measureMode && moveStep !== "grab" && moveStep !== "target") return;
+    if (!measureMode && moveStep === "idle") return;
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target;
-      if (event.code !== "Space" || event.repeat || (target instanceof HTMLElement && target.isContentEditable) || target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement || measureHoverPoints.length < 2) return;
+      if ((target instanceof HTMLElement && target.isContentEditable) || target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) return;
+      if (event.key === "Escape" && moveStep !== "idle") { event.preventDefault(); cancelMoveWorkflow(); return; }
+      // A hanging cabinet turns a quarter with Space (Shift turns the other way).
+      if (moveStep === "target" && event.code === "Space") { event.preventDefault(); if (!event.repeat) setMoveTurn((turn) => (turn + (event.shiftKey ? 270 : 90)) % 360); return; }
+      if (moveStep === "choose-item" || (event.code !== "Space" && event.code !== "Tab") || event.repeat || measureHoverPoints.length < 2) return;
       event.preventDefault();
-      setMeasureDepthIndex((current) => Math.min(current + 1, measureHoverPoints.length - 1));
+      setMeasureDepthIndex((current) => (current + 1) % measureHoverPoints.length);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [measureMode, measureHoverPoints.length, moveStep]);
+  });
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target;
       if (event.key.toLowerCase() !== "m" || event.repeat || event.ctrlKey || event.metaKey || event.altKey || readonly || rendering || measureMode || moveStep !== "idle" || (target instanceof HTMLElement && target.isContentEditable) || target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) return;
       event.preventDefault();
-      onMoveMode?.();
-      const selectedItem = props.selected.length === 1 ? scene.items.find((item) => item.id === props.selected[0] && !item.locked) : undefined;
-      setMoveItemId(selectedItem?.id ?? null);
-      setMoveReferenceId(null); setMoveGrabPoint(null); setPendingMoveItem(null); setMoveOffset([0, 0, 0]);
-      setMoveStep(selectedItem ? "choose-method" : "choose-item");
-      requestAnimationFrame(() => inspector.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }));
+      startMoveWorkflow();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [measureMode, moveStep, onMoveMode, props.selected, readonly, rendering, scene.items]);
-  useEffect(() => { if (moveStep === "idle") setMoveReferenceId(null); }, [moveStep, selectedKey]);
+  });
   const b = bounds(room);
-  const movingItem = scene.items.find((item) => item.id === moveItemId);
+  const placedItems = useMemo(() => resolveItemAttachments(scene.items), [scene.items]);
+  const movingItem = useMemo(() => placedItems.find((item) => item.id === moveItemId), [placedItems, moveItemId]);
   const sectionDomain: [number, number] = sectionAxis === "x" ? [b.x, b.x + b.width] : sectionAxis === "y" ? [0, room.height] : [b.y, b.y + b.height];
   const sectionPosition = Math.round(sectionDomain[0] + (sectionDomain[1] - sectionDomain[0]) * sectionFraction);
-  const moveTargetPoints = useMemo<[number, number, number][]>(() => {
-    if (moveStep === "grab") {
-      const moving = scene.items.find((item) => item.id === moveItemId);
-      if (!moving) return [];
-      const xs = [0, moving.w], ys = [0, moving.h], zs = [0, moving.d];
-      const corners = xs.flatMap((x) => ys.flatMap((y) => zs.map((z) => [x, y, z] as [number, number, number])));
-      const midpoints = [
-        ...ys.flatMap((y) => zs.map((z) => [moving.w / 2, y, z] as [number, number, number])),
-        ...xs.flatMap((x) => zs.map((z) => [x, moving.h / 2, z] as [number, number, number])),
-        ...xs.flatMap((x) => ys.map((y) => [x, y, moving.d / 2] as [number, number, number])),
-      ];
-      const angle = moving.rotation * Math.PI / 180, points = moveDistanceMode ? corners : [...corners, ...midpoints];
-      return points.map(([x, y, z]) => [(moving.x + x * Math.cos(angle) - z * Math.sin(angle)) / 1000, (moving.z + y) / 1000, (moving.y + x * Math.sin(angle) + z * Math.cos(angle)) / 1000]);
-    }
-    if (moveStep !== "target") return [];
-    if (moveMethod === "reference") {
-      const reference = scene.items.find((item) => item.id === moveReferenceId);
-      if (!reference) return [];
-      const corners = footprint(reference), points = [...corners, ...corners.map((corner, index) => {
-        const next = corners[(index + 1) % corners.length]!;
-        return { x: (corner.x + next.x) / 2, y: (corner.y + next.y) / 2 };
-      })];
-      return points.flatMap((point) => [reference.z, reference.z + reference.h].map((height) => [point.x / 1000, height / 1000, point.y / 1000] as [number, number, number]));
-    }
+  /** Everything the hanging cabinet can catch on: corners and midpoints of the walls and of every other cabinet, each with the direction of its line. */
+  const moveSnaps = useMemo(() => {
+    const out: { point: [number, number, number]; angle: number }[] = [];
+    if (moveStep !== "target") return out;
     const edges = room.walls.length > 0
       ? room.walls.map((wall) => [wall.a, wall.b] as const)
       : [[{ x: b.x, y: b.y }, { x: b.x + b.width, y: b.y }], [{ x: b.x + b.width, y: b.y }, { x: b.x + b.width, y: b.y + b.height }], [{ x: b.x + b.width, y: b.y + b.height }, { x: b.x, y: b.y + b.height }], [{ x: b.x, y: b.y + b.height }, { x: b.x, y: b.y }]] as const;
-    const points = edges.flatMap(([a, end]) => [a, { x: (a.x + end.x) / 2, y: (a.y + end.y) / 2 }]);
-    const unique = [...new Map(points.map((point) => [`${point.x},${point.y}`, point])).values()];
-    return unique.flatMap((point) => [0, room.height].map((height) => [point.x / 1000, height / 1000, point.y / 1000] as [number, number, number]));
-  }, [b.height, b.width, b.x, b.y, moveDistanceMode, moveItemId, moveMethod, moveReferenceId, moveStep, room.height, room.walls, scene.items]);
+    // Midpoints first: a corner is shared by two walls, a midpoint names its wall without doubt.
+    for (const [a, end] of edges) { const angle = Math.atan2(end.y - a.y, end.x - a.x) * 180 / Math.PI; for (const height of [0, room.height]) out.push({ point: [(a.x + end.x) / 2000, height / 1000, (a.y + end.y) / 2000], angle }); }
+    for (const [a, end] of edges) { const angle = Math.atan2(end.y - a.y, end.x - a.x) * 180 / Math.PI; for (const corner of [a, end]) for (const height of [0, room.height]) out.push({ point: [corner.x / 1000, height / 1000, corner.y / 1000], angle }); }
+    for (const item of placedItems) {
+      if (item.roomId !== room.id || item.hidden || item.id === moveItemId) continue;
+      for (const point of boxPoints(item, true)) out.push({ point, angle: item.rotation });
+    }
+    return out;
+  }, [b.height, b.width, b.x, b.y, moveItemId, moveStep, placedItems, room.height, room.id, room.walls]);
+  const moveTargetPoints = useMemo<[number, number, number][]>(() => {
+    if (moveStep === "grab") return movingItem ? boxPoints(movingItem, !moveDistanceMode) : [];
+    return moveSnaps.map((snap) => snap.point);
+  }, [moveDistanceMode, moveSnaps, moveStep, movingItem]);
+  /** The cabinet as it hangs on the pointer: grab point on the snap point or the free pointer position, turned as asked. */
+  const hung = useMemo(() => {
+    if (moveStep !== "target" || !movingItem || !moveGrab || !moveCursor) return null;
+    const snap = measureHoverPoints[measureDepthIndex], at = snap ?? moveCursor;
+    const line = snap ? moveSnaps.find((candidate) => pointKey(candidate.point) === pointKey(snap))?.angle : undefined;
+    const base = line !== undefined && isSkew(line) ? line : movingItem.rotation;
+    return hangItem(movingItem, moveGrab, { x: at[0] * 1000, y: at[2] * 1000, z: at[1] * 1000 }, base + moveTurn);
+  }, [measureDepthIndex, measureHoverPoints, moveCursor, moveGrab, moveSnaps, moveStep, moveTurn, movingItem]);
+  const moveHeight = movingItem && moveGrab ? (movingItem.z + moveGrab[1]) / 1000 : 0;
+  const cursorFrame = useRef(0), cursorNext = useRef<[number, number, number] | null>(null);
+  const receiveMoveCursor = useCallback((point: [number, number, number]) => {
+    cursorNext.current = point;
+    if (cursorFrame.current) return;
+    cursorFrame.current = requestAnimationFrame(() => { cursorFrame.current = 0; if (cursorNext.current) setMoveCursor(cursorNext.current); });
+  }, []);
   const target = useMemo<[number, number, number]>(() => [(b.x + b.width / 2) / 1000, 0.8, (b.y + b.height / 2) / 1000], [b.x, b.y, b.width, b.height]);
   const appearance = scene.appearance;
   const patchAppearance = (patch: Partial<Scene["appearance"]>) => onChange({ ...scene, appearance: { ...appearance, ...patch } });
@@ -175,71 +177,45 @@ export function RoomStudio(props: Props) {
     if (view) requestAnimationFrame(() => api.current?.restore(view));
   };
   const finishMoveWorkflow = () => {
-    setMoveStep("idle"); setMoveItemId(null); setMoveReferenceId(null); setMoveGrabPoint(null); setPendingMoveItem(null); setMoveOffset([0, 0, 0]);
+    setMoveStep("idle"); setMoveItemId(null); setMoveGrab(null); setMoveCursor(null); setMoveTurn(0);
     setMeasureHoverPoints([]); setMeasureDepthIndex(0); setMoveDistanceMode(false); setMoveEdgeDistance(0);
   };
   const cancelMoveWorkflow = () => { if (isolatedItemId) leaveIsolation(); pending.current = null; setDraft(null); finishMoveWorkflow(); };
-  const startMoveWorkflow = () => {
-    if (readonly || rendering) return;
-    const item = selectedItem && !selectedItem.locked ? selectedItem : undefined;
-    onMoveMode?.(); setMoveItemId(item?.id ?? null); setMoveReferenceId(null); setMoveGrabPoint(null); setPendingMoveItem(null); setMoveOffset([0, 0, 0]);
-    setMoveStep(item ? "choose-method" : "choose-item");
-  };
   const beginGrabPick = (itemId: string) => {
-    setMoveItemId(itemId); setMoveGrabPoint(null); setMeasurePoints([]); setMeasureHoverPoints([]); setMeasureDepthIndex(0); setMoveDistanceMode(false); setMoveEdgeDistance(0); setMoveEdgeAxis("x"); setMoveEdgeSign(1);
+    const focused = document.activeElement; if (focused instanceof HTMLElement) focused.blur();
+    setMoveItemId(itemId); setMoveGrab(null); setMoveCursor(null); setMoveTurn(0); setMeasurePoints([]); setMeasureHoverPoints([]); setMeasureDepthIndex(0); setMoveDistanceMode(false); setMoveEdgeDistance(0); setMoveEdgeAxis("x"); setMoveEdgeSign(1);
     setMoveStep("grab"); isolate(itemId);
   };
-  const chooseMoveMethod = (method: "manual" | "reference") => {
-    setMoveMethod(method);
-    if (method === "manual") { setMoveReferenceId(null); if (moveItemId) beginGrabPick(moveItemId); }
-    else setMoveStep("choose-reference");
-  };
-  const chooseMoveReference = (referenceId: string) => {
-    setMoveReferenceId(referenceId);
-    if (moveItemId) beginGrabPick(moveItemId);
+  const startMoveWorkflow = () => {
+    if (readonly || rendering) return;
+    onMoveMode?.();
+    const item = selectedItem && !selectedItem.locked && selectedItem.roomId === room.id ? selectedItem : undefined;
+    if (item) beginGrabPick(item.id); else { setMoveItemId(null); setMoveStep("choose-item"); }
   };
   const selectMoveCabinet = (itemId: string) => {
-    if (moveStep === "choose-item") {
-      const item = scene.items.find((candidate) => candidate.id === itemId && candidate.roomId === room.id && !candidate.hidden && !candidate.locked);
-      if (!item) return;
-      setMoveItemId(item.id); props.onSelect(item.id); setMoveStep("choose-method");
-    } else if (moveStep === "choose-reference" && moveItemId && itemId !== moveItemId && canAttachItem(scene.items, moveItemId, itemId)) chooseMoveReference(itemId);
+    if (moveStep !== "choose-item") return;
+    const item = scene.items.find((candidate) => candidate.id === itemId && candidate.roomId === room.id && !candidate.hidden);
+    if (!item) return;
+    if (item.locked) { toast.error("This cabinet is locked"); return; }
+    beginGrabPick(item.id);
   };
   const receiveMoveGrabPoint = (point: [number, number, number]) => {
-    const moving = scene.items.find((item) => item.id === moveItemId), snapPoint = measureHoverPoints[measureDepthIndex] ?? point;
-    if (!moving) return;
+    const moving = movingItem, snapPoint = [...(measureHoverPoints[measureDepthIndex] ?? point)] as [number, number, number];
+    if (!moving || moveStep !== "grab") return;
     if (moveDistanceMode) {
-      const angle = moving.rotation * Math.PI / 180, distance = moveEdgeDistance * moveEdgeSign / 1000, adjusted = [...snapPoint] as [number, number, number];
-      if (moveEdgeAxis === "x") { adjusted[0] += distance * Math.cos(angle); adjusted[2] += distance * Math.sin(angle); }
-      else if (moveEdgeAxis === "y") adjusted[1] += distance;
-      else { adjusted[0] -= distance * Math.sin(angle); adjusted[2] += distance * Math.cos(angle); }
-      setMoveGrabPoint(adjusted);
-    } else setMoveGrabPoint(snapPoint);
+      const angle = moving.rotation * Math.PI / 180, distance = moveEdgeDistance * moveEdgeSign / 1000;
+      if (moveEdgeAxis === "x") { snapPoint[0] += distance * Math.cos(angle); snapPoint[2] += distance * Math.sin(angle); }
+      else if (moveEdgeAxis === "y") snapPoint[1] += distance;
+      else { snapPoint[0] -= distance * Math.sin(angle); snapPoint[2] += distance * Math.cos(angle); }
+    }
+    setMoveGrab(itemLocalPoint(moving, { x: snapPoint[0] * 1000, y: snapPoint[2] * 1000, z: snapPoint[1] * 1000 }));
+    setMoveCursor(snapPoint); setMoveTurn(0);
     leaveIsolation(); setMoveStep("target"); setMeasureHoverPoints([]); setMeasureDepthIndex(0); lastMeasureCursor.current = null;
   };
   const receiveMoveTargetPoint = () => {
-    const moving = scene.items.find((item) => item.id === moveItemId), point = measureHoverPoints[measureDepthIndex];
-    if (!moving || !moveGrabPoint || !point) return;
-    const positioned = alignItemAnchor(moving, moveGrabPoint, point);
-    if (moveMethod === "manual") {
-      props.onChange({ ...scene, items: scene.items.map((item) => item.id === moving.id ? positioned : item) });
-      props.onSelect(moving.id); finishMoveWorkflow(); return;
-    }
-    const reference = scene.items.find((item) => item.id === moveReferenceId);
-    if (!reference || !canAttachItem(scene.items, moving.id, reference.id)) return;
-    setPendingMoveItem({ ...positioned, attachedTo: itemAttachment(positioned, reference) });
-    setMoveOffset([0, 0, 0]); setMoveStep("offset");
-  };
-  const setMoveOffsetValue = (axis: 0 | 1 | 2, value: number) => {
-    if (!Number.isFinite(value)) return;
-    setMoveOffset((current) => { const next = [...current] as [number, number, number]; next[axis] = value; return next; });
-  };
-  const finishReferenceMove = () => {
-    const pendingItem = pendingMoveItem, attachment = pendingItem?.attachedTo;
-    if (!pendingItem || !attachment) return;
-    const attachedTo = { ...attachment, offset: attachment.offset.map((value, axis) => value + moveOffset[axis]!) as [number, number, number] };
-    props.onChange({ ...scene, items: scene.items.map((item) => item.id === pendingItem.id ? { ...pendingItem, attachedTo } : item) });
-    props.onSelect(pendingItem.id); finishMoveWorkflow();
+    if (moveStep !== "target" || !hung) return;
+    props.onChange({ ...scene, items: scene.items.map((item) => item.id === hung.id ? hung : item) });
+    props.onSelect(hung.id); finishMoveWorkflow();
   };
   const editComponent = (patch: Partial<Pick<Part, "pos" | "size" | "ry" | "color">>) => {
     if (!selectedItem || selectedItem.locked || !selectedPart) return;
@@ -277,13 +253,8 @@ export function RoomStudio(props: Props) {
   const commitDraft = () => { const next = pending.current; pending.current = null; setDraft(null); if (next) onChange(next); };
   const previewScene = useMemo(() => {
     const current = draft ?? scene;
-    if (moveStep === "offset" && pendingMoveItem?.attachedTo) {
-      const attachment = pendingMoveItem.attachedTo;
-      const attachedTo = { ...attachment, offset: attachment.offset.map((value, axis) => value + moveOffset[axis]!) as [number, number, number] };
-      return { ...current, items: resolveItemAttachments(current.items.map((item) => item.id === pendingMoveItem.id ? { ...pendingMoveItem, attachedTo } : item)) };
-    }
-    return { ...current, items: resolveItemAttachments(current.items) };
-  }, [draft, moveOffset, moveStep, pendingMoveItem, scene]);
+    return { ...current, items: resolveItemAttachments(hung ? current.items.map((item) => item.id === hung.id ? hung : item) : current.items) };
+  }, [draft, hung, scene]);
   const updateMeasureHover = (points: [number, number, number][], cursor: [number, number]) => {
     const snapped = [...new Map(points.map((point) => {
       const key = point.map((coordinate) => Math.round(coordinate * 1000)).join(",");
@@ -414,17 +385,14 @@ export function RoomStudio(props: Props) {
         if (id) props.onDropItem(id, p); else if (kind) addDecor(kind, p);
       }}>
         {palette.sky && <div className="absolute inset-0"><Canvas shadows dpr={[1, 2]} gl={{ antialias: true, stencil: true, preserveDrawingBuffer: true, toneMapping: ACESFilmicToneMapping }} camera={{ position: [target[0] + Math.max(3, b.width / 1300), 3.8, target[2] + Math.max(4, b.height / 1000)], fov, near: 0.05, far: 100 }} onPointerMissed={() => { if (!isolatedItemId) props.onSelect(""); setSelectedPartId(null); }}>
-          <RoomScene {...props} scene={previewScene} selected={rendering ? [] : props.selected} urls={urls} palette={{ ...palette, light: temperatureColor(appearance.kelvin) }} editable={!readonly && !rendering} open={props.open} isolatedItemId={isolatedItemId} selectedComponent={selectedPartId} exploded={exploded} sectionView={sectionView} measureMode={measureMode} movePickMode={moveStep === "grab"} moveTargetMode={moveStep === "target"} moveTargetPoints={moveTargetPoints} measurePoints={measurePoints} measurements={measurements} measureHoverPoints={measureHoverPoints} measureDepthIndex={measureDepthIndex} wireframeMode={wireframeMode} parallelView={projection === "parallel"} axisLocks={axisLocks} onMeasurePoint={addMeasurePoint} onMeasureHover={updateMeasureHover} onMoveGrabPoint={receiveMoveGrabPoint} onMoveTargetPoint={receiveMoveTargetPoint} onSelectComponent={(partId) => setSelectedPartId(partId)} onMoveComponent={moveComponent} onCommitComponent={commitDraft} onIsolate={isolate} onOpenSelected={openSelected} onCloseSelected={closeSelected} onShowProperties={showProperties} onToggle={(key) => props.onOpen(props.open.includes(key) ? props.open.filter((o) => o !== key) : [...props.open, key])} onDraft={(next) => { const updated = { ...next, items: syncItemAttachments(scene.items, next.items) }; pending.current = updated; setDraft(updated); }} onCommit={commitDraft} />
+          <RoomScene {...props} scene={previewScene} selected={rendering ? [] : props.selected} urls={urls} palette={{ ...palette, light: temperatureColor(appearance.kelvin) }} editable={!readonly && !rendering} open={props.open} isolatedItemId={isolatedItemId} selectedComponent={selectedPartId} exploded={exploded} sectionView={sectionView} measureMode={measureMode} movePickMode={moveStep === "grab"} moveTargetMode={moveStep === "target"} moveTargetPoints={moveTargetPoints} measurePoints={measurePoints} measurements={measurements} measureHoverPoints={measureHoverPoints} measureDepthIndex={measureDepthIndex} wireframeMode={wireframeMode} parallelView={projection === "parallel"} axisLocks={axisLocks} onMeasurePoint={addMeasurePoint} onMeasureHover={updateMeasureHover} onMoveGrabPoint={receiveMoveGrabPoint} onMoveTargetPoint={receiveMoveTargetPoint} moveSelectMode={moveStep === "choose-item"} onMoveItemSelected={selectMoveCabinet} moveHeight={moveHeight} onMoveCursor={receiveMoveCursor} onSelectComponent={(partId) => setSelectedPartId(partId)} onMoveComponent={moveComponent} onCommitComponent={commitDraft} onIsolate={isolate} onOpenSelected={openSelected} onCloseSelected={closeSelected} onShowProperties={showProperties} onToggle={(key) => props.onOpen(props.open.includes(key) ? props.open.filter((o) => o !== key) : [...props.open, key])} onDraft={(next) => { const updated = { ...next, items: syncItemAttachments(scene.items, next.items) }; pending.current = updated; setDraft(updated); }} onCommit={commitDraft} />
           <RenderViewport target={target} rendering={rendering} samples={samples} width={width} fov={fov} projection={projection} section={sectionEnabled ? { axis: sectionAxis, position: sectionPosition / 1000, flip: sectionFlip } : null} measureMode={measureMode} onApi={onApi} onProgress={setProgress} onError={onError} onReady={onReady} />
         </Canvas></div>}
         {isolatedItem && moveStep === "idle" && <div className="absolute left-3 top-3 max-w-[calc(100%-24px)] rounded-xl border border-border/70 bg-background/85 px-3 py-2 text-xs shadow-lg backdrop-blur-md"><span className="font-semibold">Isolated cabinet</span><span className="mx-1.5 text-muted-foreground">·</span><span className="text-muted-foreground">Double-click a part to edit it</span></div>}
         {moveStep !== "idle" && <div className="absolute left-3 top-3 z-20 max-h-[calc(100%-24px)] w-[min(360px,calc(100%-24px))] overflow-y-auto rounded-lg border border-primary/30 bg-background/95 p-3 shadow-xl backdrop-blur" aria-live="polite"><div className="mb-3 flex items-start justify-between gap-3"><div><p className="text-xs font-semibold">Move cabinet</p><p className="mt-0.5 text-[10px] text-muted-foreground">{movingItem ? cabinetName(movingItem) : "Choose a cabinet"}</p></div><Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-[10px]" onClick={cancelMoveWorkflow}>Cancel</Button></div>
-          {moveStep === "choose-item" && <div className="space-y-1"><p className="text-[11px] font-medium">Select the cabinet in the room</p><p className="text-[10px] leading-relaxed text-muted-foreground">Click the cabinet you want to move.</p></div>}
-          {moveStep === "choose-method" && <div className="space-y-2"><p className="text-[11px]">Choose how to place it.</p><div className="grid grid-cols-2 gap-2"><Button type="button" variant="outline" size="sm" className="h-auto min-h-12 flex-col gap-1 py-2 text-xs" onClick={() => chooseMoveMethod("manual")}>Manual<span className="text-[9px] font-normal text-muted-foreground">Grab and place freely</span></Button><Button type="button" variant="outline" size="sm" className="h-auto min-h-12 flex-col gap-1 py-2 text-xs" onClick={() => chooseMoveMethod("reference")}>Reference of<span className="text-[9px] font-normal text-muted-foreground">Attach to another cabinet</span></Button></div></div>}
-          {moveStep === "choose-reference" && <div className="space-y-1"><p className="text-[11px] font-medium">Select the reference cabinet in the room</p><p className="text-[10px] leading-relaxed text-muted-foreground">Click the cabinet this one will attach to.</p></div>}
-          {moveStep === "grab" && <div className="space-y-2"><p className="text-[11px] font-medium">1 · Pick a grab point</p><p className="text-[10px] leading-relaxed text-muted-foreground">The cabinet is isolated. Click a highlighted corner or edge midpoint.</p><div className="grid grid-cols-2 gap-1"><Button type="button" size="sm" variant={!moveDistanceMode ? "secondary" : "outline"} className="h-8 px-2 text-[10px]" onClick={() => setMoveDistanceMode(false)}>Corner / midpoint</Button><Button type="button" size="sm" variant={moveDistanceMode ? "secondary" : "outline"} className="h-8 px-2 text-[10px]" onClick={() => { setMoveDistanceMode(true); setMeasureHoverPoints([]); setMeasureDepthIndex(0); }}>Distance from corner</Button></div>{moveDistanceMode && <><p className="text-[10px] text-muted-foreground">Pick the closest highlighted corner, then set the distance along its edge.</p><div className="grid grid-cols-[1fr_auto_96px] items-center gap-1.5"><Select value={moveEdgeAxis} onValueChange={(value) => setMoveEdgeAxis(value as "x" | "y" | "z")}><SelectTrigger className="h-8 text-[10px]" aria-label="Grab edge axis"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="x">Width · X</SelectItem><SelectItem value="y">Height · Y</SelectItem><SelectItem value="z">Depth · Z</SelectItem></SelectContent></Select><div className="flex gap-0.5"><Button type="button" size="icon" variant={moveEdgeSign < 0 ? "secondary" : "outline"} className="size-8" aria-label="Negative edge direction" onClick={() => setMoveEdgeSign(-1)}>−</Button><Button type="button" size="icon" variant={moveEdgeSign > 0 ? "secondary" : "outline"} className="size-8" aria-label="Positive edge direction" onClick={() => setMoveEdgeSign(1)}>+</Button></div><Input type="number" min={0} step={1} value={moveEdgeDistance} className="h-8 text-right font-mono text-xs" aria-label="Distance from closest corner in millimetres" onChange={(event) => setMoveEdgeDistance(Math.max(0, Number(event.target.value) || 0))} /></div></>}</div>}
-          {moveStep === "target" && <div className="space-y-1"><p className="text-[11px] font-medium">2 · Snap the grab point</p><p className="text-[10px] leading-relaxed text-muted-foreground">Return to the room, hover a highlighted corner or line midpoint, then click. Press Space to cycle deeper snap points.</p><p className="font-mono text-[10px] text-primary">{measureHoverPoints[measureDepthIndex] ? formatXYZ(measureHoverPoints[measureDepthIndex]!) : "Move the pointer near a highlighted snap point"}</p></div>}
-          {moveStep === "offset" && <div className="space-y-3"><p className="text-[11px] font-medium">3 · Set reference offset</p><p className="text-[10px] text-muted-foreground">Offset from the chosen snap point in the reference cabinet’s local axes.</p><div className="grid grid-cols-3 gap-2">{([0, 1, 2] as const).map((axis) => <div key={axis}><Label className="mb-1 block text-[9px] text-muted-foreground">{(["X", "Y", "Z"] as const)[axis]} · mm</Label><Input type="number" step={1} value={moveOffset[axis]} aria-label={`Reference offset ${(["X", "Y", "Z"] as const)[axis]}`} onChange={(event) => setMoveOffsetValue(axis, Number(event.target.value))} /></div>)}</div><Button type="button" size="sm" className="w-full" onClick={finishReferenceMove}>Finish placement</Button></div>}
+          {moveStep === "choose-item" && <div className="space-y-1"><p className="text-[11px] font-medium">Select the cabinet to move</p><p className="text-[10px] leading-relaxed text-muted-foreground">Click a cabinet in the room.</p></div>}
+          {moveStep === "grab" && <div className="space-y-2"><p className="text-[11px] font-medium">1 · Pick a grab point</p><p className="text-[10px] leading-relaxed text-muted-foreground">The cabinet is isolated. Click a corner or the middle of an edge of any panel. Space picks a point further back.</p><div className="grid grid-cols-2 gap-1"><Button type="button" size="sm" variant={!moveDistanceMode ? "secondary" : "outline"} className="h-8 px-2 text-[10px]" onClick={() => setMoveDistanceMode(false)}>Corner / midpoint</Button><Button type="button" size="sm" variant={moveDistanceMode ? "secondary" : "outline"} className="h-8 px-2 text-[10px]" onClick={() => { setMoveDistanceMode(true); setMeasureHoverPoints([]); setMeasureDepthIndex(0); }}>Distance from corner</Button></div>{moveDistanceMode && <><p className="text-[10px] text-muted-foreground">Pick the closest highlighted corner, then set the distance along its edge.</p><div className="grid grid-cols-[1fr_auto_96px] items-center gap-1.5"><Select value={moveEdgeAxis} onValueChange={(value) => setMoveEdgeAxis(value as "x" | "y" | "z")}><SelectTrigger className="h-8 text-[10px]" aria-label="Grab edge axis"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="x">Width · X</SelectItem><SelectItem value="y">Height · Y</SelectItem><SelectItem value="z">Depth · Z</SelectItem></SelectContent></Select><div className="flex gap-0.5"><Button type="button" size="icon" variant={moveEdgeSign < 0 ? "secondary" : "outline"} className="size-8" aria-label="Negative edge direction" onClick={() => setMoveEdgeSign(-1)}>−</Button><Button type="button" size="icon" variant={moveEdgeSign > 0 ? "secondary" : "outline"} className="size-8" aria-label="Positive edge direction" onClick={() => setMoveEdgeSign(1)}>+</Button></div><Input type="number" min={0} step={1} value={moveEdgeDistance} className="h-8 text-right font-mono text-xs" aria-label="Distance from closest corner in millimetres" onChange={(event) => setMoveEdgeDistance(Math.max(0, Number(event.target.value) || 0))} /></div></>}</div>}
+          {moveStep === "target" && <div className="space-y-2"><p className="text-[11px] font-medium">2 · Place the cabinet</p><p className="text-[10px] leading-relaxed text-muted-foreground">The cabinet hangs on your pointer by the grab point. Move to a corner or midpoint of a cabinet, a wall or the room and click to drop it. Space turns it 90°; on a slanted line it lines up with that line. Tab picks a snap point further back, Esc cancels.</p><div className="flex items-center gap-1.5"><Button type="button" size="sm" variant="outline" className="h-7 gap-1 px-2 text-[10px]" onClick={() => setMoveTurn((turn) => (turn + 270) % 360)}><RotateCcw className="size-3" />90°</Button><Button type="button" size="sm" variant="outline" className="h-7 gap-1 px-2 text-[10px]" onClick={() => setMoveTurn((turn) => (turn + 90) % 360)}><RotateCw className="size-3" />90°</Button><span className="font-mono text-[10px] text-muted-foreground">{hung ? `${Math.round(hung.rotation)}°` : ""}</span></div><p className="font-mono text-[10px] text-primary">{measureHoverPoints[measureDepthIndex] ? `Snap · ${formatXYZ(measureHoverPoints[measureDepthIndex]!)}` : "Free · move near a corner or midpoint to snap"}</p></div>}
         </div>}
         {selectedPart && isolatedItemId && <div className="absolute bottom-14 left-1/2 -translate-x-1/2 rounded-xl border border-primary/20 bg-background/90 px-3 py-2 text-xs font-medium shadow-lg backdrop-blur-md" aria-live="polite">{selectedPart.name}<span className="mx-2 text-muted-foreground">·</span><span className="font-mono text-muted-foreground">{selectedPart.size.map((v) => Math.round(v)).join(" × ")} mm</span></div>}
         {measureMode && <div className="absolute right-3 top-3 flex max-w-[calc(100%-24px)] items-start gap-3 rounded-xl border border-border/70 bg-background/90 px-3 py-2 text-xs shadow-lg backdrop-blur-md"><span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"><Ruler className="size-3.5" /></span><span className="min-w-0 space-y-1">{measureHoverPoints[measureDepthIndex] ? <><span className="block text-[10px] font-semibold text-primary">{measureHoverPoints.length > 1 ? `CORNER ${measureDepthIndex + 1}/${measureHoverPoints.length} · SPACE: DEEPER` : "CORNER SNAP"}</span><span className="block font-mono text-[10px]">{formatXYZ(measureHoverPoints[measureDepthIndex]!)}</span></> : <span className="block text-[10px] text-muted-foreground">Hover close to a part or layout corner to snap</span>}{measurePoints.length > 0 && <><span className="block text-[10px] text-muted-foreground">MEASURED CORNERS</span>{measurePoints.map((point, index) => <span key={index} className="block font-mono text-[10px]">P{index + 1} {formatXYZ(point)}</span>)}{measurePoints.length === 2 && <><span className="block font-mono text-[10px] text-muted-foreground">{formatDelta(measurePoints[0]!, measurePoints[1]!)}</span><strong className="block font-mono text-sm">STRAIGHT LINE {Math.round(Math.hypot(measurePoints[1]![0] - measurePoints[0]![0], measurePoints[1]![1] - measurePoints[0]![1], measurePoints[1]![2] - measurePoints[0]![2]) * 1000)} mm</strong></>}</>}</span><Button className="h-7 px-2 text-xs" size="sm" variant="ghost" onClick={() => { setMeasurePoints([]); setMeasureHoverPoints([]); setMeasureDepthIndex(0); }}>Clear</Button></div>}
@@ -523,6 +491,15 @@ export function RoomStudio(props: Props) {
 
 function Choice({ label, value, values, disabled, onChange }: { label: string; value: string; values: string[]; disabled: boolean; onChange: (v: string) => void }) {
   return <div className="space-y-1"><Label className="text-xs">{label}</Label><Select value={value} disabled={disabled} onValueChange={onChange}><SelectTrigger aria-label={label}><SelectValue /></SelectTrigger><SelectContent>{values.map((v) => <SelectItem key={v} value={v} className="capitalize">{v}</SelectItem>)}</SelectContent></Select></div>;
+}
+const pointKey = (point: [number, number, number]) => point.map((value) => Math.round(value * 1000)).join(",");
+/** Corners (and the middles of the edges) of a placed item's box, in room metres. */
+function boxPoints(item: Pick<Scene["items"][number], "x" | "y" | "z" | "w" | "h" | "d" | "rotation">, midpoints: boolean): [number, number, number][] {
+  const xs = [0, item.w], ys = [0, item.h], zs = [0, item.d];
+  const local = xs.flatMap((x) => ys.flatMap((y) => zs.map((z) => [x, y, z] as [number, number, number])));
+  if (midpoints) local.push(...ys.flatMap((y) => zs.map((z) => [item.w / 2, y, z] as [number, number, number])), ...xs.flatMap((x) => zs.map((z) => [x, item.h / 2, z] as [number, number, number])), ...xs.flatMap((x) => ys.map((y) => [x, y, item.d / 2] as [number, number, number])));
+  const angle = item.rotation * Math.PI / 180;
+  return local.map(([x, y, z]) => [(item.x + x * Math.cos(angle) - z * Math.sin(angle)) / 1000, (item.z + y) / 1000, (item.y + x * Math.sin(angle) + z * Math.cos(angle)) / 1000]);
 }
 function formatXYZ([x, y, z]: [number, number, number]) { return `X ${Math.round(x * 1000)} · Y ${Math.round(y * 1000)} · Z ${Math.round(z * 1000)} mm`; }
 function formatDelta(from: [number, number, number], to: [number, number, number]) { return `ΔX ${Math.round((to[0] - from[0]) * 1000)} · ΔY ${Math.round((to[1] - from[1]) * 1000)} · ΔZ ${Math.round((to[2] - from[2]) * 1000)} mm`; }

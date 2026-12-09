@@ -43,6 +43,9 @@ export type SceneProps = {
   movePickMode?: boolean | undefined;
   moveTargetMode?: boolean | undefined;
   moveTargetPoints?: [number, number, number][] | undefined;
+  /** Height (m) of the grab point of a cabinet that hangs on the pointer. */
+  moveHeight?: number | undefined;
+  onMoveCursor?: ((point: [number, number, number]) => void) | undefined;
   wireframeMode?: boolean | undefined;
   parallelView?: boolean | undefined;
   axisLocks?: { x: boolean; y: boolean; z: boolean };
@@ -293,7 +296,7 @@ function Cabinet({ item, scene, room, materials, urls, palette, selected, editab
 
   const origin = useRef<{ item: Placed; base: Scene; group: Placed[] } | null>(null);
   const apply = (next: Placed) => { const o = origin.current; if (o) onDraft({ ...o.base, items: o.base.items.map((i) => (i.id === next.id ? next : i)) }); };
-  const drag = useDrag(editable && isSelected && !isolatedItemId && !item.locked && !measureMode,
+  const drag = useDrag(editable && isSelected && !isolatedItemId && !item.locked && !measureMode && !moveSelectMode && !movePickMode && !moveTargetMode,
     (e) => { const group = selected.length > 1 ? scene.items.filter((i) => i.roomId === room.id && !i.hidden && !i.locked && selected.includes(i.id)) : [item]; origin.current = { item, base: scene, group }; return { plane: new Plane(UP, -e.point.y), grab: e.point.clone(), group }; },
     (s, e) => {
       const o = origin.current, p = e.ray.intersectPlane(s.plane, new Vector3()); if (!o || !p) return;
@@ -317,7 +320,7 @@ function Cabinet({ item, scene, room, materials, urls, palette, selected, editab
   const cabinetCenter: [number, number, number] = [item.w / 2, item.h / 2, item.d / 2], explodeFactor = exploded ? 0.6 : 0;
   return <group position={[item.x / 1000, item.z / 1000, item.y / 1000]} rotation-y={-item.rotation * Math.PI / 180} {...drag}
     userData={{ placedItemId: item.id }}
-    onClick={(e: ThreeEvent<MouseEvent>) => { e.stopPropagation(); if (moveSelectMode) onMoveItemSelected?.(item.id); else if (movePickMode) onMoveGrabPoint?.(e.point.toArray() as [number, number, number]); else if (moveTargetMode) onMoveTargetPoint?.(); else if (measureMode) onMeasurePoint?.(e.point.toArray() as [number, number, number]); else onSelect(item.id, e.shiftKey); }}
+    onClick={(e: ThreeEvent<MouseEvent>) => { e.stopPropagation(); if (moveSelectMode) onMoveItemSelected?.(item.id); else if (movePickMode) onMoveGrabPoint?.(e.point.toArray() as [number, number, number]); else if (moveTargetMode) { if (e.delta < 5) onMoveTargetPoint?.(); } else if (measureMode) onMeasurePoint?.(e.point.toArray() as [number, number, number]); else onSelect(item.id, e.shiftKey); }}
     onDoubleClick={(e: ThreeEvent<MouseEvent>) => { e.stopPropagation(); if (moveSelectMode) onMoveItemSelected?.(item.id); else if (movePickMode) onMoveGrabPoint?.(e.point.toArray() as [number, number, number]); else if (!moveTargetMode && measureMode) onMeasurePoint?.(e.point.toArray() as [number, number, number]); else if (!moveTargetMode && !isolatedItemId && !worktop) onIsolate?.(item.id); }}>
     {!built ? <Panel size={[w, h, d]} position={[w / 2, h / 2, d / 2]} material={worktop ? top : front} round={worktop ? 0.003 : 0} wireColor={wireframeMode ? WIREFRAME_COLORS.front : undefined} /> : <>
       {built.parts.map((p) => <PartMesh key={p.id} part={p} mats={mats} cabinetId={item.id} cabinetCenter={cabinetCenter} explodeFactor={explodeFactor} editable={componentEditable} selected={selectedComponent === p.id} measureMode={!!measureMode} movePickMode={!!movePickMode} sectionView={sectionView} wireframeMode={wireframeMode} axisLocks={axisLocks} onSelect={selectComponent} onMove={onMoveComponent} onCommit={onCommitComponent} onMeasurePoint={onMeasurePoint} onMoveGrabPoint={onMoveGrabPoint} />)}
@@ -328,7 +331,7 @@ function Cabinet({ item, scene, room, materials, urls, palette, selected, editab
       </>}
     </>}
     {isSelected && <mesh position={[w / 2, h / 2, d / 2]} userData={{ helper: true }} raycast={() => null}><boxGeometry args={[w + 0.014, h + 0.014, d + 0.014]} /><meshBasicMaterial wireframe color="#f97316" depthTest={false} /></mesh>}
-    {single && editable && !item.locked && !measureMode && <>
+    {single && editable && !item.locked && !measureMode && !moveSelectMode && !movePickMode && !moveTargetMode && <>
       <Handle position={[w + 0.04, h / 2, d / 2]} axis={[1, 0, 0]} color={palette.front} onStart={start} onMove={edge("right")} onEnd={onCommit} />
       <Handle position={[-0.04, h / 2, d / 2]} axis={[-1, 0, 0]} color={palette.front} onStart={start} onMove={edge("left")} onEnd={onCommit} />
       <Handle position={[w / 2, h / 2, d + 0.06]} axis={[0, 0, 1]} color={palette.front} onStart={start} onMove={edge("front")} onEnd={onCommit} />
@@ -515,7 +518,7 @@ function Decoration({ decor, scene, room, palette, selected, editable, onSelect,
   const entry = decorEntry(decor.kind);
   const origin = useRef<{ decor: Decor; base: Scene } | null>(null);
   const isSelected = selected.includes(decor.id);
-  const drag = useDrag(editable && isSelected && !measureMode,
+  const drag = useDrag(editable && isSelected && !measureMode && !moveTargetMode,
     (e) => { origin.current = { decor, base: scene }; return { plane: new Plane(UP, -e.point.y), grab: e.point.clone() }; },
     (s, e) => {
       const o = origin.current, p = e.ray.intersectPlane(s.plane, new Vector3()); if (!o || !p) return;
@@ -523,7 +526,7 @@ function Decoration({ decor, scene, room, palette, selected, editable, onSelect,
       const z = entry?.hang || entry?.wall || decor.kind === "pendant" ? o.decor.z : surfaceHeight({ x, y }, o.base.items, room.id);
       onDraft({ ...o.base, decor: o.base.decor.map((d) => (d.id === decor.id ? { ...d, x, y, z } : d)) });
     }, onCommit);
-  return <group position={[decor.x / 1000, decor.z / 1000, decor.y / 1000]} rotation-y={-decor.rotation * Math.PI / 180} scale={decor.scale} {...drag} onClick={(e: ThreeEvent<MouseEvent>) => { e.stopPropagation(); if (moveTargetMode) onMoveTargetPoint?.(); else if (measureMode) onMeasurePoint?.(e.point.toArray() as [number, number, number]); else onSelect(decor.id, e.shiftKey); }}>
+  return <group position={[decor.x / 1000, decor.z / 1000, decor.y / 1000]} rotation-y={-decor.rotation * Math.PI / 180} scale={decor.scale} {...drag} onClick={(e: ThreeEvent<MouseEvent>) => { e.stopPropagation(); if (moveTargetMode) { if (e.delta < 5) onMoveTargetPoint?.(); } else if (measureMode) onMeasurePoint?.(e.point.toArray() as [number, number, number]); else onSelect(decor.id, e.shiftKey); }}>
     {entry ? <SceneAssetErrorBoundary key={entry.url} fallback={<MissingDecor entry={entry} />}><Suspense fallback={null}><LoadedDecor entry={entry} /></Suspense></SceneAssetErrorBoundary> : decor.kind === "glass" ? <mesh position={[0, 0.06, 0]} castShadow><cylinderGeometry args={[0.035, 0.025, 0.12, 32, 1, true]} /><meshPhysicalMaterial color={palette.carcass} transmission={0.96} roughness={0.04} thickness={0.003} side={DoubleSide} /></mesh> : decor.kind === "pendant" ? <>
       <mesh position={[0, 0.15, 0]} castShadow><sphereGeometry args={[0.15, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2]} /><meshStandardMaterial color={palette.handle} metalness={0.6} roughness={0.3} side={DoubleSide} /></mesh>
       <mesh position={[0, 0.02, 0]}><sphereGeometry args={[0.028, 16, 12]} /><meshStandardMaterial emissive={palette.light} emissiveIntensity={5} color={palette.light} /></mesh>
@@ -600,11 +603,16 @@ export function RoomScene(props: SceneProps) {
       const depth = cameraPosition.distanceTo(point), current = candidates.get(key);
       if (!current || depth < current.depth) candidates.set(key, { point: coordinates, depth, screenDistance });
     };
-    if (props.movePickMode || props.moveTargetMode) {
-      for (const point of props.moveTargetPoints ?? []) addCorner(new Vector3(...point));
-    } else {
+    if (props.moveTargetMode && props.onMoveCursor) {
+      // Where the pointer is in the room at the height of the grab point; the hanging cabinet follows it.
+      const height = props.moveHeight ?? 0, free = event.ray.intersectPlane(new Plane(UP, -height), new Vector3());
+      if (free) props.onMoveCursor([Math.min((b.x + b.width + 3000) / 1000, Math.max((b.x - 3000) / 1000, free.x)), height, Math.min((b.y + b.height + 3000) / 1000, Math.max((b.y - 3000) / 1000, free.z))]);
+    }
+    const pick = !!props.movePickMode;
+    if (pick || props.moveTargetMode) for (const point of props.moveTargetPoints ?? []) addCorner(new Vector3(...point));
+    if (!props.moveTargetMode) {
       const layoutCorners = room.walls.length >= 3 ? room.walls.flatMap((wall) => [wall.a, wall.b]) : [{ x: b.x, y: b.y }, { x: b.x + b.width, y: b.y }, { x: b.x + b.width, y: b.y + b.height }, { x: b.x, y: b.y + b.height }];
-      for (const corner of layoutCorners) for (const height of [0, room.height / 1000]) addCorner(new Vector3(corner.x / 1000, height, corner.y / 1000));
+      if (!pick) for (const corner of layoutCorners) for (const height of [0, room.height / 1000]) addCorner(new Vector3(corner.x / 1000, height, corner.y / 1000));
       for (const hit of event.intersections) {
         if (hit.object.userData["helper"] || !(hit.object instanceof Mesh) || !(hit.object.geometry instanceof BufferGeometry)) continue;
         const geometry = hit.object.geometry;
@@ -616,13 +624,20 @@ export function RoomScene(props: SceneProps) {
           const point = new Vector3(corner & 1 ? box.max.x : box.min.x, corner & 2 ? box.max.y : box.min.y, corner & 4 ? box.max.z : box.min.z);
           addCorner(hit.object.localToWorld(point));
         }
+        // A grab point can also be the middle of any edge of a panel.
+        if (pick) for (let axis = 0; axis < 3; axis++) for (let side = 0; side < 4; side++) {
+          const low = box.min.toArray(), high = box.max.toArray(), v: [number, number, number] = [0, 0, 0];
+          let bit = 0;
+          for (let k = 0; k < 3; k++) v[k] = k === axis ? ((low[k] ?? 0) + (high[k] ?? 0)) / 2 : ((side >> bit++) & 1 ? high[k] : low[k]) ?? 0;
+          addCorner(hit.object.localToWorld(new Vector3(...v)));
+        }
       }
     }
     props.onMeasureHover([...candidates.values()].sort((a, b) => a.depth - b.depth || a.screenDistance - b.screenDistance).map(({ point }) => point), [pointerX, pointerY]);
   };
   return <>
     <color attach="background" args={[palette.sky]} />
-    <group onPointerMove={reportMeasureHover} onClick={(event: ThreeEvent<MouseEvent>) => { if (!props.moveTargetMode) return; event.stopPropagation(); props.onMoveTargetPoint?.(); }}>
+    <group onPointerMove={reportMeasureHover} onClick={(event: ThreeEvent<MouseEvent>) => { if (!props.moveTargetMode) return; event.stopPropagation(); if (event.delta < 5) props.onMoveTargetPoint?.(); }}>
     {/* The surroundings exist only behind window glass: each view is drawn where its windows are visible. */}
     {!props.isolatedItemId && views.map((v, i) => <Outlook key={v} view={v} stencil={i + 1} primary={i === 0} center={center} fallback={sky} />)}
     <ambientLight intensity={outside.hdr ? (evening ? 0.12 : closed ? 0.3 : 0.2) : evening ? 0.28 : closed ? 0.7 : 0.5} />

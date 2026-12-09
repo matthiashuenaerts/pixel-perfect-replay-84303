@@ -90,6 +90,19 @@ export function snapPoint(p: Point, walls: Wall[], origin?: Point, tolerance = 1
   }
   return next;
 }
+/** An item's own point for a place in the room: millimetres along its width, up, and along its depth. */
+export function itemLocalPoint(item: Pick<Placed, "x" | "y" | "z" | "rotation">, world: { x: number; y: number; z: number }): [number, number, number] {
+  const a = item.rotation * Math.PI / 180, c = Math.cos(a), s = Math.sin(a), dx = world.x - item.x, dy = world.y - item.y;
+  return [dx * c + dy * s, world.z - item.z, -dx * s + dy * c];
+}
+/** Hang an item by one of its own points: that point lands on `target` with the item turned to `rotation`. */
+export function hangItem(item: Placed, local: [number, number, number], target: { x: number; y: number; z: number }, rotation: number): Placed {
+  const a = rotation * Math.PI / 180, c = Math.cos(a), s = Math.sin(a), next = { ...item };
+  delete next.attachedTo;
+  return { ...next, rotation: normalizeAngle(rotation), x: Math.round(target.x - (local[0] * c - local[2] * s)), y: Math.round(target.y - (local[0] * s + local[2] * c)), z: Math.max(0, Math.round(target.z - local[1])) };
+}
+/** True for a line that runs neither along nor square to the room axes. */
+export function isSkew(degrees: number): boolean { const r = ((degrees % 90) + 90) % 90; return r > 0.5 && r < 89.5; }
 export function footprint(i: Pick<Placed, "x" | "y" | "w" | "d" | "rotation">): Point[] {
   const a = (i.rotation * Math.PI) / 180;
   const c = Math.cos(a),
