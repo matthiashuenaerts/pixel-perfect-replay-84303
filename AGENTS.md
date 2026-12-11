@@ -45,3 +45,6 @@ use the editor.
 - A cabinet's construction is a `config` object on the placed item (`src/lib/planner/cabinet.ts`); `buildCabinet` turns it into parts and moving groups, and the 3D view only draws that output. New cabinet types, hardware and accessories are added as data there, never as geometry in the view. Why: one configuration drives the 3D model, opening animation, warnings and price counts.
 - Cabinet types placed in a project keep a real library item as `snapshot` (same mount). Why: `placed_items.library_item_id` is a foreign key and prices come from that item's components.
 - The outdoor view is drawn with a stencil mask per window opening (canvas created with `stencil: true`). Why: the exterior must never appear on walls, doors or cabinets.
+
+- Material CSV imports use the permission-checked, security-invoker `import_materials_csv` RPC for atomic material/price writes; validate CSV before confirmation. Why: failed imports must not leave partial materials.
+- Library image and material texture references may be private storage paths or HTTP(S) image URLs; resolve both in catalog and studio. Why: image links must work consistently without storage signing.

@@ -11,7 +11,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { supabase } from "@/integrations/supabase/client";
 import { uploadProjectFile } from "@/lib/projects";
-import type { Material } from "@/lib/library";
+import { isImageUrl, type Material } from "@/lib/library";
 import { appearanceSchema, type Scene, type Room, type Decor } from "@/lib/planner/model";
 import { bounds, edgeGap, hangItem, isSkew, itemLocalPoint, itemCenter, resolveItemAttachments, resizeEdge, resizePlaced, surfaceHeight, syncItemAttachments, type Edge } from "@/lib/planner/geometry";
 import { DECOR, DECOR_CATEGORIES, decorEntry, type DecorCategory } from "@/lib/planner/decor";
@@ -61,7 +61,7 @@ export function RoomStudio(props: Props) {
   useEffect(() => {
     let cancelled = false;
     const paths = [...new Set(props.materials.flatMap((m) => [m.albedo_path, m.normal_path, m.roughness_path]).filter((p): p is string => !!p))];
-    void Promise.all(paths.map(async (path) => { const { data, error } = await supabase.storage.from("library").createSignedUrl(path, 3600); return !error && data ? [path, data.signedUrl] : null; })).then((rows) => { if (!cancelled) setUrls(Object.fromEntries(rows.filter((r): r is string[] => r !== null))); });
+    void Promise.all(paths.map(async (path) => { if (isImageUrl(path)) return [path, path]; const { data, error } = await supabase.storage.from("library").createSignedUrl(path, 3600); return !error && data ? [path, data.signedUrl] : null; })).then((rows) => { if (!cancelled) setUrls(Object.fromEntries(rows.filter((r): r is string[] => r !== null))); });
     return () => { cancelled = true; };
   }, [props.materials]);
   useEffect(() => {

@@ -20,7 +20,7 @@ import { calculateItemCost, clampDimension, FORMULA_VAR_NAMES, FORMULA_VARS, pic
 import { FUNCTIONS, validate } from "@/lib/engine/formula";
 import {
   buildPriceBook, categoriesQuery, collectionsQuery, componentsQuery, hardwareQuery, itemsQuery, laborQuery, marginsQuery, materialsQuery,
-  SLOT_KINDS, uploadLibraryFile, useSignedUrl, type ComponentRow, type Item,
+  SLOT_KINDS, validateImageReference, uploadLibraryFile, useSignedUrl, type ComponentRow, type Item,
 } from "@/lib/library";
 import { useActiveOrg } from "@/lib/org";
 
@@ -96,6 +96,8 @@ function ItemPage() {
   }
   async function save() {
     if (!f) return;
+    try { validateImageReference(f.image_path); } catch (e) { toast.error(e instanceof Error ? e.message : "Invalid image URL"); return; }
+    if (!f.name.trim()) { toast.error("Name is required"); return; }
     for (const r of rows) {
       const err = validate(r.quantity_formula, FORMULA_VAR_NAMES);
       if (err) { toast.error(`${r.label}: ${err}`); return; }
@@ -179,7 +181,7 @@ function ItemPage() {
             <CardContent className="space-y-3">
               <div className="hidden grid-cols-[90px_repeat(4,minmax(0,1fr))] gap-2 text-xs text-muted-foreground sm:grid"><span /><span>Default</span><span>Min</span><span>Max</span><span>Step</span></div>
               {(["width", "height", "depth"] as const).map((d) => (
-                <div key={d} className="grid grid-cols-[90px_repeat(4,minmax(0,1fr))] items-center gap-2">
+                <div key={d} className="grid grid-cols-2 items-center gap-2 sm:grid-cols-[90px_repeat(4,minmax(0,1fr))]">
                   <span className="text-sm capitalize">{d}</span>
                   <Input aria-label={`${d} default`} type="number" value={f[`${d}_mm`]} onChange={num(`${d}_mm`)} />
                   <Input aria-label={`${d} min`} type="number" value={f[`${d}_min`]} onChange={num(`${d}_min`)} />
@@ -225,7 +227,7 @@ function ItemPage() {
               <div className="space-y-2">
                 <Label>Product image</Label>
                 {image.data ? <img src={image.data} alt="" className="h-32 rounded-md object-cover" /> : <p className="text-sm text-muted-foreground">No image</p>}
-                {editable && <FileButton accept="image/*" onFile={(file) => upload("image", file)} label="Upload image" />}
+                {editable && <><F label="Image URL" id="product-image-url"><Input id="product-image-url" placeholder="https://… direct image URL" value={f.image_path && !/^[0-9a-f-]{36}\//i.test(f.image_path) ? f.image_path : ""} onChange={(e) => set("image_path", e.target.value.trim() || null)} /></F><p className="text-xs text-muted-foreground">Paste an image link or upload a file. Save to keep your changes.</p><div className="flex flex-wrap gap-2"><FileButton accept="image/*" onFile={(file) => upload("image", file)} label="Upload image" />{f.image_path && <Button variant="outline" onClick={() => set("image_path", null)}>Remove image</Button>}</div></>}
               </div>
               <div className="space-y-2">
                 <Label>3D model (GLB)</Label>

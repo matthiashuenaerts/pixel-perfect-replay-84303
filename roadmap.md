@@ -19,3 +19,5 @@
 - [ ] Follow-up: BLUM hardware and interior accessories in the price calculation; cabinet interiors on the production drawings; true pocket-door movement.
 - [x] Paper space: own sheets (A4–A0, portrait/landscape), viewports with scale/lock/slices, lines, shapes, revision clouds, text, leaders, aligned/linear/chain dimensions, numbers, pictures and renders, layers, snap/ortho/grid, wheel zoom, print/PDF/SVG. 3D: kept measurements with X/Y/Z parts, zoom to pointer with gliding views, render presets up to Ultra.
 - [ ] Check in the signed-in app: paper space tools, printing with pictures, 3D measuring and zoom, render presets (not browser-tested, on user request).
+
+- [x] Current request: improve library display/input, material CSV preview/import/export, image URLs (compilation and 115 automated tests pass; signed-in UI and live CSV submission not exercised).

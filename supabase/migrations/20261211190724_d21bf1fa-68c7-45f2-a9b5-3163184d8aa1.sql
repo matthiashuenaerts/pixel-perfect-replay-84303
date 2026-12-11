@@ -1,0 +1,1 @@
+ALTER FUNCTION public.import_materials_csv(uuid,jsonb) SECURITY INVOKER;

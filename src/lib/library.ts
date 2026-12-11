@@ -118,6 +118,7 @@ export function useSignedUrl(path: string | null | undefined) {
     enabled: !!path,
     staleTime: 50 * 60 * 1000,
     queryFn: async () => {
+      if (isImageUrl(path)) return path!;
       const { data, error } = await supabase.storage.from("library").createSignedUrl(path!, 3600);
       if (error) throw error;
       return data.signedUrl;
@@ -145,6 +146,10 @@ export function toCsv(rows: Record<string, unknown>[]) {
 }
 
 export function parseCsv(text: string): Record<string, string>[] {
+  text = text.replace(/^\uFEFF/, "");
+  const firstLine = text.split(/\r?\n/)[0] ?? "";
+  const unquoted = firstLine.replace(/"(?:[^"]|"")*"/g, "");
+  const separator = (unquoted.match(/;/g)?.length ?? 0) > (unquoted.match(/,/g)?.length ?? 0) ? ";" : ",";
   const rows: string[][] = [];
   let row: string[] = [], cur = "", q = false;
   for (let i = 0; i < text.length; i++) {
@@ -154,7 +159,7 @@ export function parseCsv(text: string): Record<string, string>[] {
       else if (c === '"') q = false;
       else cur += c;
     } else if (c === '"') q = true;
-    else if (c === "," || c === ";") { row.push(cur); cur = ""; }
+    else if (c === separator) { row.push(cur); cur = ""; }
     else if (c === "\n" || c === "\r") {
       if (c === "\r" && text[i + 1] === "\n") i++;
       row.push(cur); cur = "";
@@ -163,10 +168,20 @@ export function parseCsv(text: string): Record<string, string>[] {
     } else cur += c;
   }
   row.push(cur);
+  if (q) throw new Error("CSV contains an unclosed quoted field");
   if (row.some((x) => x !== "")) rows.push(row);
   const [head, ...body] = rows;
   if (!head) return [];
   return body.map((r) => Object.fromEntries(head.map((h, i) => [h.trim(), (r[i] ?? "").trim()])));
+}
+
+export function isImageUrl(value: string | null | undefined): boolean {
+  if (!value) return false;
+  try { const url = new URL(value); return ["https:", "http:"].includes(url.protocol) && !url.username && !url.password; } catch { return false; }
+}
+
+export function validateImageReference(value: string | null | undefined) {
+  if (value && (/^[a-z]+:/i.test(value) || value.startsWith("//")) && !isImageUrl(value)) throw new Error("Use a direct http or https image URL");
 }
 
 export function download(name: string, content: string, type = "text/csv") {

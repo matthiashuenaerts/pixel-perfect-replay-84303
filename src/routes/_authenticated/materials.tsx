@@ -1,8 +1,8 @@
 import { pageMeta } from "@/lib/seo";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
-import { Copy, Pencil, Plus, Upload } from "lucide-react";
+import { useRef, useState } from "react";
+import { Copy, Download, Pencil, Plus, Search, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/app/AppShell";
 import { Badge } from "@/components/ui/badge";
@@ -14,11 +14,13 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { supabase } from "@/integrations/supabase/client";
-import { materialsQuery, suppliersQuery, uploadLibraryFile, useSignedUrl, type Material } from "@/lib/library";
+import { download, toCsv, validateImageReference, materialsQuery, suppliersQuery, uploadLibraryFile, useSignedUrl, type Material } from "@/lib/library";
+import { MATERIAL_CSV_TEMPLATE, materialCsvRows } from "@/lib/material-csv";
 import { useActiveOrg } from "@/lib/org";
 
 export const Route = createFileRoute("/_authenticated/materials")({
   head: () => ({ meta: [...pageMeta("Materials", "Manage boards, fronts, worktops, textures and material prices in KitchenFlow.")] }),
+  validateSearch: (s: Record<string, unknown>): { q?: string; kind?: string; scope?: string } => ({ ...(typeof s["q"] === "string" ? { q: s["q"] } : {}), ...(typeof s["kind"] === "string" ? { kind: s["kind"] } : {}), ...(typeof s["scope"] === "string" ? { scope: s["scope"] } : {}) }),
   component: Materials,
 });
 
@@ -38,20 +40,39 @@ function Materials() {
   const qc = useQueryClient();
   const mats = useQuery({ ...materialsQuery(orgId), enabled: !!org });
   const sup = useQuery({ ...suppliersQuery(orgId), enabled: !!org });
-  const [kind, setKind] = useState("all");
+  const { q = "", kind = "all", scope = "all" } = Route.useSearch();
+  const navigate = Route.useNavigate();
+  const filter = (patch: { q?: string; kind?: string; scope?: string }) => navigate({ to: ".", search: (prev) => ({ ...prev, ...patch }), replace: true });
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [importRows, setImportRows] = useState<ReturnType<typeof materialCsvRows> | null>(null);
   const [form, setForm] = useState<Form | null>(null);
   const [busy, setBusy] = useState(false);
   const costs = can("costs.view"), manage = can("library.manage");
   if (!org) return null;
-  const list = (mats.data ?? []).filter((m) => kind === "all" || m.kind === kind);
+  const list = (mats.data ?? []).filter((m) => (kind === "all" || m.kind === kind) && (scope === "all" || (scope === "mine" ? !!m.organization_id : !m.organization_id)) && (!q || `${m.name} ${m.code ?? ""}`.toLowerCase().includes(q.toLowerCase())));
 
   const fromMaterial = (m: Material, copy: boolean): Form => ({
     ...(copy ? {} : { id: m.id }), name: copy ? m.name : m.name, code: m.code ?? "", kind: m.kind, supplier_id: m.supplier_id ?? "",
     thickness_mm: String(m.thickness_mm ?? ""), sheet_length_mm: String(m.sheet_length_mm ?? ""), sheet_width_mm: String(m.sheet_width_mm ?? ""),
     has_grain: m.has_grain, color: m.color, roughness: String(m.roughness), metalness: String(m.metalness), texture_scale_mm: String(m.texture_scale_mm),
-    albedo_path: copy ? null : m.albedo_path, normal_path: copy ? null : m.normal_path, roughness_path: copy ? null : m.roughness_path,
+    albedo_path: m.albedo_path, normal_path: m.normal_path, roughness_path: m.roughness_path,
     price: String(m.price?.price ?? 0), unit: m.price?.unit ?? "m2", waste_pct: String(m.price?.waste_pct ?? 0), valid_from: m.price?.valid_from ?? empty.valid_from,
   });
+
+  async function readCsv(file: File) {
+    try { setImportRows(materialCsvRows(await file.text(), sup.data ?? [], costs)); } catch (e) { toast.error(e instanceof Error ? e.message : "Could not read CSV"); }
+    if (fileRef.current) fileRef.current.value = "";
+  }
+  async function importCsv() {
+    if (!importRows) return;
+    setBusy(true);
+    try {
+      const { data, error } = await supabase.rpc("import_materials_csv", { _org: orgId, _rows: importRows });
+      if (error) throw error;
+      await qc.invalidateQueries({ queryKey: ["lib", "materials"] });
+      toast.success(`Imported ${data} materials`); setImportRows(null);
+    } catch (e) { toast.error(e instanceof Error ? e.message : "Import failed; no materials were added"); } finally { setBusy(false); }
+  }
 
   async function upload(slot: "albedo_path" | "normal_path" | "roughness_path", file: File) {
     try {
@@ -71,6 +92,7 @@ function Materials() {
       return n;
     };
     try {
+      for (const slot of ["albedo_path", "normal_path", "roughness_path"] as const) validateImageReference(form[slot]);
       if (!form.name.trim()) throw new Error("Name is required");
       const m = {
         organization_id: orgId, name: form.name.trim(), code: form.code || null, kind: form.kind, supplier_id: form.supplier_id || null,
@@ -100,18 +122,30 @@ function Materials() {
   return (
     <>
       <PageHeader title="Materials" description="Boards, fronts, worktops, edge banding, glass and metal — with PBR textures and prices.">
-        {manage && <Button size="sm" onClick={() => setForm({ ...empty })}><Plus /> New material</Button>}
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" size="sm" onClick={() => download("materials-template.csv", MATERIAL_CSV_TEMPLATE)}><Download /> CSV template</Button>
+          <Button variant="outline" size="sm" onClick={() => download("materials.csv", toCsv(list.map((m) => ({ name: m.name, code: m.code, kind: m.kind, thickness_mm: m.thickness_mm, sheet_length_mm: m.sheet_length_mm, sheet_width_mm: m.sheet_width_mm, has_grain: m.has_grain, color: m.color, roughness: m.roughness, metalness: m.metalness, texture_scale_mm: m.texture_scale_mm, albedo_path: m.albedo_path, normal_path: m.normal_path, roughness_path: m.roughness_path, supplier: sup.data?.find((s) => s.id === m.supplier_id)?.name ?? "", ...(costs ? { price: m.price?.price, unit: m.price?.unit, waste_pct: m.price?.waste_pct, valid_from: m.price?.valid_from } : {}) }))))}><Download /> Export CSV</Button>
+          {manage && <><Button variant="outline" size="sm" disabled={busy || sup.isLoading} onClick={() => fileRef.current?.click()}><Upload /> Import CSV</Button><input ref={fileRef} type="file" accept=".csv,text/csv" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) void readCsv(f); }} /><Button size="sm" onClick={() => setForm({ ...empty })}><Plus /> New material</Button></>}
+        </div>
       </PageHeader>
-      <div className="mb-4 flex flex-wrap gap-2">
-        {["all", ...KINDS].map((k) => <Button key={k} size="sm" variant={kind === k ? "default" : "outline"} onClick={() => setKind(k)} className="capitalize">{k}</Button>)}
+      <div className="mb-4 grid gap-3 sm:grid-cols-[minmax(0,1fr)_180px]">
+        <div className="relative"><Search className="absolute left-3 top-2.5 size-4 text-muted-foreground" /><Input aria-label="Search materials" placeholder="Search name or code" className="pl-9" value={q} onChange={(e) => filter({ q: e.target.value })} /></div>
+        <Select value={scope} onValueChange={(v) => filter({ scope: v })}><SelectTrigger aria-label="Material source"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">All materials</SelectItem><SelectItem value="mine">My materials</SelectItem><SelectItem value="starter">Starter materials</SelectItem></SelectContent></Select>
       </div>
+      <div className="mb-4 flex flex-wrap gap-2">
+        {["all", ...KINDS].map((k) => <Button key={k} size="sm" variant={kind === k ? "default" : "outline"} onClick={() => filter({ kind: k })} className="capitalize">{k}</Button>)}
+      </div>
+      <p className="mb-3 text-sm text-muted-foreground">{list.length} materials</p>
+      {mats.isLoading && <p className="text-muted-foreground">Loading materials…</p>}
+      {mats.isError && <Card className="p-6">Could not load materials. <Button variant="outline" onClick={() => mats.refetch()}>Retry</Button></Card>}
+      {mats.isSuccess && !list.length && <Card className="p-8 text-center text-muted-foreground">No materials match your filters.</Card>}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
         {list.map((m) => (
           <Card key={m.id} className="overflow-hidden">
             <Swatch m={m} />
             <div className="space-y-1 p-4">
               <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2"><p className="truncate font-medium">{m.name}</p><Badge variant={m.organization_id ? "default" : "secondary"}>{m.organization_id ? "Mine" : "Starter"}</Badge></div>
-              <p className="text-xs text-muted-foreground capitalize">{m.kind}{m.thickness_mm ? ` · ${m.thickness_mm} mm` : ""}{m.has_grain ? " · grain" : ""}</p>
+              <p className="text-xs text-muted-foreground capitalize">{m.kind}{m.code ? ` · ${m.code}` : ""}{m.thickness_mm ? ` · ${m.thickness_mm} mm` : ""}{m.has_grain ? " · grain" : ""}</p>
               {costs && m.price && <p className="text-sm">€ {Number(m.price.price).toFixed(2)} / {m.price.unit} <span className="text-xs text-muted-foreground">+{Number(m.price.waste_pct)}% waste</span></p>}
               {manage && (
                 <div className="pt-1">
@@ -124,6 +158,14 @@ function Materials() {
         ))}
       </div>
 
+      <Dialog open={!!importRows} onOpenChange={(open) => !open && !busy && setImportRows(null)}>
+        <DialogContent className="sm:max-w-2xl"><DialogHeader><DialogTitle>Import materials</DialogTitle></DialogHeader>
+          <p className="text-sm text-muted-foreground">{importRows?.length} new materials. Existing materials will not be changed. Images stay linked to their URLs. The entire import succeeds or no rows are added.</p>
+          <div className="max-h-72 overflow-auto rounded-md border border-border"><table className="w-full text-left text-sm"><thead className="bg-muted"><tr><th className="p-3">Name</th><th>Code</th><th>Type</th><th>Thickness</th></tr></thead><tbody>{importRows?.slice(0, 20).map((r, i) => <tr key={i} className="border-t border-border"><td className="p-3">{r.name}</td><td>{r.code || "—"}</td><td>{r.kind}</td><td>{r.thickness_mm} mm</td></tr>)}</tbody></table></div>
+          {(importRows?.length ?? 0) > 20 && <p className="text-xs text-muted-foreground">Showing the first 20 rows.</p>}
+          <DialogFooter><Button variant="outline" disabled={busy} onClick={() => setImportRows(null)}>Cancel</Button><Button disabled={busy} onClick={importCsv}>{busy ? "Importing…" : "Import materials"}</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
       <Dialog open={!!form} onOpenChange={(o) => !o && setForm(null)}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader><DialogTitle>{form?.id ? "Edit material" : "New material"}</DialogTitle></DialogHeader>
@@ -151,7 +193,7 @@ function Materials() {
               <F l="Texture real-world size (mm)" id="m-ts"><Input id="m-ts" inputMode="numeric" value={form.texture_scale_mm} onChange={set("texture_scale_mm")} /></F>
               <div className="sm:col-span-2 grid gap-3 sm:grid-cols-3">
                 {(["albedo_path", "normal_path", "roughness_path"] as const).map((s) => (
-                  <TextureSlot key={s} label={s === "albedo_path" ? "Colour map" : s === "normal_path" ? "Normal map" : "Roughness map"} path={form[s]} onFile={(file) => upload(s, file)} onClear={() => setForm({ ...form, [s]: null })} />
+                  <TextureSlot key={s} label={s === "albedo_path" ? "Colour map" : s === "normal_path" ? "Normal map" : "Roughness map"} path={form[s]} onFile={(file) => upload(s, file)} onClear={() => setForm({ ...form, [s]: null })} onUrl={(value) => setForm({ ...form, [s]: value || null })} />
                 ))}
               </div>
               {costs && (
@@ -179,12 +221,13 @@ function Swatch({ m }: { m: Material }) {
   return <div className="h-24" style={{ background: url.data ? `url(${url.data}) center/cover` : `linear-gradient(135deg, ${m.color}, color-mix(in oklab, ${m.color} 70%, black))` }} aria-hidden="true" />;
 }
 
-function TextureSlot({ label, path, onFile, onClear }: { label: string; path: string | null; onFile: (f: File) => void; onClear: () => void }) {
+function TextureSlot({ label, path, onFile, onClear, onUrl }: { label: string; path: string | null; onFile: (f: File) => void; onClear: () => void; onUrl: (value: string) => void }) {
   const url = useSignedUrl(path);
   return (
     <div className="space-y-1.5">
       <p className="text-sm font-medium">{label}</p>
       <div className="h-20 rounded-md border border-dashed border-border bg-muted" style={url.data ? { background: `url(${url.data}) center/cover` } : undefined} />
+      <Input aria-label={`${label} image URL`} placeholder="https://… image URL" value={path && !/^[0-9a-f-]{36}\//i.test(path) ? path : ""} onChange={(e) => onUrl(e.target.value.trim())} />
       <div className="flex gap-2">
         <label className="inline-flex cursor-pointer items-center gap-1 text-xs hover:underline"><Upload className="size-3" /> Upload<input type="file" accept="image/*" className="sr-only" onChange={(e) => { const f = e.target.files?.[0]; if (f) onFile(f); e.target.value = ""; }} /></label>
         {path && <button type="button" className="text-xs text-muted-foreground hover:underline" onClick={onClear}>Remove</button>}
