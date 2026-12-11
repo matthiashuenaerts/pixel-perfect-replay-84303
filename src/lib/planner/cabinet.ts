@@ -92,6 +92,27 @@ export const ROLES = { front: "Fronten", carcass: "Korpus buitenzijde", interior
 export const SHEENS = { material: "Volgens materiaal", matte: "Mat", satin: "Zijdeglans", gloss: "Hoogglans" } as const;
 export const SHEEN_ROUGHNESS: Record<keyof typeof SHEENS, number | undefined> = { material: undefined, matte: 0.9, satin: 0.45, gloss: 0.12 };
 
+/* Connections and fittings. Sizes are the common trade sizes; check them against the supplier's data before production. */
+export const JOINTS = {
+  dowel_cam: "Deuvels + excenterverbinders (demontabel)", dowel: "Houten deuvels 8 × 30 (verlijmd)", lamello: "Lamello-koekjes nr. 20 (verlijmd)", clamex: "Lamello Clamex P-14 (demontabel)",
+  domino: "Domino 8 × 40 (verlijmd)", confirmat: "Confirmatschroeven 7 × 50", screw: "Spaanplaatschroeven 4 × 50", pocket: "Pocket-hole schroeven 4 × 32",
+} as const;
+export type JointKind = keyof typeof JOINTS;
+/** What one connection position consumes. */
+export const JOINT_ITEMS: Record<JointKind, string[]> = {
+  dowel_cam: ["Excenterverbinder 15 mm met bout", "Deuvel 8 × 30 mm"], dowel: ["Deuvel 8 × 30 mm"], lamello: ["Lamello-koekje nr. 20"], clamex: ["Lamello Clamex P-14"],
+  domino: ["Domino 8 × 40 mm"], confirmat: ["Confirmatschroef 7 × 50 mm"], screw: ["Spaanplaatschroef 4 × 50 mm"], pocket: ["Pocket-hole schroef 4 × 32 mm"],
+};
+export const BACKS = { groove: "In groef (geen bevestiging)", nailed: "Genageld of geniet", screwed: "Opgeschroefd", rebate: "In sponning geschroefd" } as const;
+export const HINGE_TYPES = {
+  clip110: "Potscharnier 110° opliggend", clip110_half: "Potscharnier 110° half opliggend", clip_inset: "Potscharnier 110° inliggend", wide155: "Wijdhoekscharnier 155°", wide170: "Wijdhoekscharnier 170°",
+  glass: "Glasdeurscharnier", blind: "Scharnier voor blinde hoek", angle45: "Hoekscharnier 45°",
+} as const;
+export const LEGS = { adjustable: "Stelpoten", fixed: "Vaste sokkel", none: "Geen" } as const;
+export const HANGERS = { hidden: "Verdekte ophangbeugels + rail", visible: "Zichtbare ophangbeugels", screws: "Rechtstreeks geschroefd" } as const;
+export const HANDLE_FITS = { auto: "Variabel · volgt de frontmaat", fixed: "Vaste lengte", full: "Over de volledige frontmaat" } as const;
+export const QTY_MODES = { fixed: "Vast aantal", door: "Per deur", drawer: "Per lade", front: "Per front", shelf: "Per legplank", hinge: "Per scharnier", width: "Per meter breedte", height: "Per meter hoogte" } as const;
+
 const id = z.string().min(1).max(40);
 export const doorSchema = z.object({ id, hinge: z.enum(keys(HINGES)).default("left"), look: z.enum(keys(LOOKS)).default("panel"), share: z.number().min(0.1).max(10).default(1), angle: z.number().min(30).max(170).default(110) });
 export const zoneSchema = z.object({
@@ -132,6 +153,19 @@ export const cabinetConfigSchema = z.object({
   hardware: z.object({
     handle: z.enum(keys(HANDLES)).default("model"), position: z.enum(["auto", "top", "middle", "bottom"]).default("auto"), direction: z.enum(["auto", "horizontal", "vertical"]).default("auto"),
     softClose: z.boolean().default(true), pushToOpen: z.boolean().default(false),
+    /** Handle size: variable with the front, a fixed length, or over the full front. */
+    handleFit: z.enum(keys(HANDLE_FITS)).default("auto"), handleLength: z.number().min(20).max(2400).default(192), handleInset: z.number().min(0).max(300).default(45),
+    hinge: z.enum(keys(HINGE_TYPES)).default("clip110"),
+    /** Hinges per door; 0 follows the door height. */
+    hingeCount: z.number().int().min(0).max(8).default(0), hingeEdge: z.number().min(40).max(300).default(90),
+    legs: z.enum(keys(LEGS)).default("adjustable"), hanger: z.enum(keys(HANGERS)).default("hidden"),
+    /** Own fittings: a fixed number, or a number that follows doors, drawers, shelves, hinges or size. */
+    extra: z.array(z.object({ id, name: z.string().max(80).default("Beslag"), hardwareId: z.string().uuid().nullable().default(null), mode: z.enum(keys(QTY_MODES)).default("fixed"), qty: z.number().min(0).max(500).default(1) })).max(30).default([]),
+  }).prefault({}),
+  joinery: z.object({
+    carcass: z.enum(keys(JOINTS)).default("dowel_cam"), shelves: z.enum(keys(JOINTS)).default("dowel"), back: z.enum(keys(BACKS)).default("groove"),
+    /** Distance of the first connection from the panel edge and the largest spacing between connections (mm). */
+    first: z.number().min(32).max(200).default(50), pitch: z.number().min(32).max(800).default(160),
   }).prefault({}),
   finish: z.object({ sheen: z.enum(keys(SHEENS)).default("material"), grain: z.enum(["vertical", "horizontal"]).default("vertical"), edge: z.string().max(20).default("") }).prefault({}),
   /** Colour per component (see ROLES) that replaces the linked material. */
@@ -312,7 +346,7 @@ export type Part = { id: string; name: string; role: Role; shape: "box" | "cyl";
 export type Motion = { type: "hinge"; pivot: V3; axis: "x" | "y"; angle: number } | { type: "slide"; by: V3 };
 export type Mover = { id: string; name: string; kind: "door" | "drawer"; motion: Motion; parts: Part[]; children: Mover[]; soft: boolean };
 export type Built = { parts: Part[]; movers: Mover[]; warnings: string[] };
-export type BuildOptions = { mount: Mount; handle: "bar" | "knob" | "none"; style: "flat" | "shaker"; /** Height of the cabinet's underside above the floor. */ z: number };
+export type BuildOptions = { mount: Mount; handle: "bar" | "knob" | "none"; style: "flat" | "shaker"; /** Height of the cabinet's underside above the floor. */ z: number; /** Also draw connections, legs and hangers (ids start with "cx-"). */ detail?: boolean };
 
 const box = (idp: string, name: string, role: Role, size: V3, pos: V3, extra: Partial<Part> = {}): Part => ({ id: idp, name, role, shape: "box", size, pos, ...extra });
 const cyl = (idp: string, name: string, role: Role, diameter: number, length: number, pos: V3, axis: "x" | "y" | "z" = "y", extra: Partial<Part> = {}): Part => ({ id: idp, name, role, shape: "cyl", size: [diameter, length, diameter], pos, axis, ...extra });
@@ -386,14 +420,17 @@ function drawerBox(idp: string, d: Drawer, x0: number, x1: number, yb: number, t
   return { moving, fixed, travel: Math.max(120, Math.min(nl, depth) - 25) };
 }
 
-type HandleSpec = { kind: "bar" | "knob" | "grip" | "edge" | "none"; vertical: boolean; ax: -1 | 0 | 1; ay: -1 | 0 | 1; cy?: number };
+type HandleSpec = { kind: "bar" | "knob" | "grip" | "edge" | "none"; vertical: boolean; ax: -1 | 0 | 1; ay: -1 | 0 | 1; cy?: number; fit?: keyof typeof HANDLE_FITS; length?: number; inset?: number };
+/** Length of a handle on a front edge of the given size. */
+export const handleLength = (fit: keyof typeof HANDLE_FITS, length: number, inset: number, edge: number, kind = "bar") =>
+  fit === "fixed" ? Math.max(20, Math.min(length, edge - 20)) : fit === "full" ? Math.max(20, edge - 2 * inset) : Math.min(kind === "edge" ? 160 : 192, edge * 0.55);
 function handleParts(idp: string, r: Rect, zf: number, s: HandleSpec): Part[] {
   const fw = r.x1 - r.x0, fh = r.y1 - r.y0, name = "Greep";
   if (s.kind === "none" || fw < 40 || fh < 40) return [];
   if (s.kind === "grip") return s.vertical ? [box(`${idp}g`, "Greeplijst", "handle", [20, fh, 5], [s.ax < 0 ? r.x0 + 10 : r.x1 - 10, (r.y0 + r.y1) / 2, zf + 1])] : [box(`${idp}g`, "Greeplijst", "handle", [fw, 20, 5], [(r.x0 + r.x1) / 2, s.ay < 0 ? r.y0 + 10 : r.y1 - 10, zf + 1])];
-  const len = Math.min(s.kind === "edge" ? 160 : 192, (s.vertical ? fh : fw) * 0.55);
-  const cx = s.ax < 0 ? r.x0 + (s.vertical ? 45 : 45 + len / 2) : s.ax > 0 ? r.x1 - (s.vertical ? 45 : 45 + len / 2) : (r.x0 + r.x1) / 2;
-  const low = r.y0 + (s.vertical ? 50 + len / 2 : 45), high = r.y1 - (s.vertical ? 50 + len / 2 : 45);
+  const inset = s.inset ?? 45, len = handleLength(s.fit ?? "auto", s.length ?? 192, inset, s.vertical ? fh : fw, s.kind);
+  const cx = s.fit === "full" && !s.vertical ? (r.x0 + r.x1) / 2 : s.ax < 0 ? r.x0 + (s.vertical ? inset : inset + len / 2) : s.ax > 0 ? r.x1 - (s.vertical ? inset : inset + len / 2) : (r.x0 + r.x1) / 2;
+  const low = r.y0 + (s.vertical ? Math.min(50, inset + 5) + len / 2 : inset), high = r.y1 - (s.vertical ? Math.min(50, inset + 5) + len / 2 : inset);
   const cy = s.cy !== undefined ? Math.max(Math.min(low, high), Math.min(Math.max(low, high), s.cy)) : fh < 150 || s.ay === 0 ? (r.y0 + r.y1) / 2 : s.ay < 0 ? low : high;
   if (s.kind === "knob") return [cyl(`${idp}k`, "Knop", "handle", 28, 12, [cx, cy, zf + 22], "z"), cyl(`${idp}n`, "Knop", "handle", 12, 18, [cx, cy, zf + 9], "z")];
   if (s.kind === "edge") return [box(`${idp}e`, "Randgreep", "handle", s.vertical ? [3, len, 30] : [len, 3, 30], s.vertical ? [s.ax < 0 ? r.x0 + 1 : r.x1 - 1, cy, zf + 9] : [cx, s.ay < 0 ? r.y0 + 1 : r.y1 - 1, zf + 9])];
@@ -426,7 +463,7 @@ export function buildCabinet(c: CabinetConfig, dims: Dims, o: BuildOptions): Bui
   const handleKind: HandleSpec["kind"] = c.hardware.pushToOpen ? "none" : c.hardware.handle === "model" ? o.handle : c.hardware.handle;
   const shaker = o.style === "shaker", soft = c.hardware.softClose;
   const spec = (auto: Omit<HandleSpec, "kind">): HandleSpec => ({
-    kind: handleKind, ...auto,
+    kind: handleKind, ...auto, fit: c.hardware.handleFit, length: c.hardware.handleLength, inset: c.hardware.handleInset,
     vertical: c.hardware.direction === "auto" ? auto.vertical : c.hardware.direction === "vertical",
     ay: c.hardware.position === "auto" ? auto.ay : c.hardware.position === "top" ? 1 : c.hardware.position === "bottom" ? -1 : 0,
     ...(c.hardware.position !== "auto" ? {} : auto.cy !== undefined ? { cy: auto.cy } : {}),
@@ -442,6 +479,7 @@ export function buildCabinet(c: CabinetConfig, dims: Dims, o: BuildOptions): Bui
   const bottomY = pl + (k.bottomPanel ? k.bottom : 0), topY = h - (k.topPanel === "none" ? 0 : k.top), clearDepth = d - (k.backPanel ? k.back : 0);
   const L = c.shape === "L" || c.shape === "diagonal", leg = L ? Math.min(cornerLeg(c, dims, o.mount), w - 100, d - 100) : 0;
   const finish = (result: Built): Built => {
+    if (o.detail) result.parts.push(...connectorParts(c, dims, o.mount));
     const part = (p: Part): Part => {
       const override = c.partOverrides[p.id];
       return override ? { ...p, ...(override.pos ? { pos: override.pos as V3 } : {}), ...(override.size ? { size: override.size as V3 } : {}), ...(override.ry !== undefined ? { ry: override.ry } : {}), ...(override.color ? { color: override.color } : {}) } : p;
@@ -589,7 +627,9 @@ export function buildCabinet(c: CabinetConfig, dims: Dims, o: BuildOptions): Bui
       const fw = ((r.x1 - r.x0 + g) * dr.share) / total - g, fr: Rect = { ...r, x0: x, x1: x + fw }; x += fw + g;
       const id2 = `door-${dr.id}`, name = `Deur ${zi + 1}${zone.doors.length > 1 ? String.fromCharCode(97 + di) : ""}`, cx = (fr.x0 + fr.x1) / 2, hs = doorHandle(dr.hinge, fr);
       const leaf = (rr: Rect, idp: string, withHandle: boolean) => [...frontParts(idp, name, rr, d, ft, dr.look, shaker), ...(withHandle ? handleParts(`${idp}-h`, rr, d + ft, hs) : [])];
-      const cups = (px: number): Part[] => [fr.y0 + 90, fr.y1 - 90].map((y, i) => box(`${id2}-hinge${i}`, "Scharnier", "metal", [45, 50, 12], [px, y, d - 7]));
+      const hn = hingeCount(fr.y1 - fr.y0, c.hardware.hingeCount), he = Math.min(c.hardware.hingeEdge, (fr.y1 - fr.y0) / 3);
+      const cups = (px: number): Part[] => Array.from({ length: hn }, (_, i) => box(`${id2}-hinge${i}`, HINGE_TYPES[c.hardware.hinge], "metal", [45, 50, 12], [px, fr.y0 + he + ((fr.y1 - fr.y0 - 2 * he) * i) / Math.max(1, hn - 1), d - 7]));
+      if (sideHinged(dr.hinge) && c.hardware.hingeCount > 0 && c.hardware.hingeCount < hingeCount(fr.y1 - fr.y0)) warnings.push(`${name}: ${c.hardware.hingeCount} scharnieren is minder dan de richtwaarde van ${hingeCount(fr.y1 - fr.y0)} voor ${Math.round(fr.y1 - fr.y0)} mm deurhoogte.`);
       const a = Math.min(dr.angle, 170);
       let m: Mover;
       if (dr.hinge === "left" || dr.hinge === "pocket_left") m = { id: id2, name, kind: "door", soft, motion: { type: "hinge", pivot: [fr.x0, mid, d], axis: "y", angle: -(dr.hinge === "left" ? a : 90) }, parts: [...leaf(fr, id2, true), ...cups(fr.x0 + 30)], children: [] };
@@ -615,3 +655,151 @@ export function buildCabinet(c: CabinetConfig, dims: Dims, o: BuildOptions): Bui
 }
 /** Every component that can be opened, nested leaves excluded (they follow their door). */
 export const moverKeys = (itemId: string, built: Built) => built.movers.map((m) => `${itemId}:${m.id}`);
+
+
+/* ---------- connections, fittings and the hardware list ---------- */
+
+/** Positions along an edge: the first and last sit `first` from the ends, with at most `pitch` between neighbours. */
+export function spaced(length: number, first: number, pitch: number): number[] {
+  const span = length - 2 * first;
+  if (span <= 0) return [length / 2];
+  const n = Math.max(2, Math.ceil(span / pitch) + 1);
+  return Array.from({ length: n }, (_, i) => first + (span * i) / (n - 1));
+}
+/** Hinges for a door: a fixed number, or the usual guide by door height (2 up to 900 mm, then 3, 4, 5, 6). */
+export const hingeCount = (doorHeight: number, fixed = 0) => (fixed > 0 ? fixed : doorHeight <= 900 ? 2 : doorHeight <= 1600 ? 3 : doorHeight <= 2000 ? 4 : doorHeight <= 2400 ? 5 : 6);
+const sideHinged = (hinge: Hinge) => hinge === "left" || hinge === "right" || hinge.startsWith("bifold") || hinge.startsWith("pocket");
+
+/** One panel-to-panel connection line. `at` is the meeting plane, `dir` points into the panel that is drilled in its edge. */
+export type Joint = { id: string; name: string; axis: "x" | "y"; at: number; dir: 1 | -1; mid: number; z0: number; z1: number; kind: JointKind; face: number; short: boolean };
+export function cabinetJoints(c: CabinetConfig, dims: Dims, mount: Mount): Joint[] {
+  const { w, h, d } = dims, k = c.construction, j = c.joinery, pl = Math.min(plinthOf(c, mount), h / 3), s = k.side, zb = k.backPanel ? k.back : 0, out: Joint[] = [];
+  const bottomY = pl + (k.bottomPanel ? k.bottom : 0), topY = h - (k.topPanel === "none" ? 0 : k.top);
+  const L = c.shape === "L" || c.shape === "diagonal", leg = L ? Math.min(cornerLeg(c, dims, mount), w - 100, d - 100) : 0;
+  const sides: [string, string, number, 1 | -1, number][] = [];
+  if (L || k.left) sides.push(["l", "Linkerzijwand", s, 1, L ? d - s : d]);
+  if (L || k.right) sides.push(["r", "Rechterzijwand", w - s, -1, L ? leg : d]);
+  for (const [n, label, at, dir, zEnd] of sides) {
+    const add = (idp: string, name: string, mid: number, z0: number, z1: number, kind: JointKind = j.carcass, short = false) => { if (z1 - z0 > 30) out.push({ id: `${n}-${idp}`, name: `${label} ↔ ${name}`, axis: "x", at, dir, mid, z0, z1, kind, face: s, short }); };
+    if (k.bottomPanel) add("b", "bodem", pl + k.bottom / 2, zb, zEnd);
+    if (k.topPanel === "panel" || (L && k.topPanel !== "none")) add("t", "bovenpaneel", h - k.top / 2, zb, zEnd);
+    else if (k.topPanel === "rails") { add("t0", "traverse voor", h - k.top / 2, d - 100, d, j.carcass, true); add("t1", "traverse achter", h - k.top / 2, zb, zb + 100, j.carcass, true); }
+    if (!L) for (const sh of c.interior.shelves) if (sh.fixed && !sh.glass && sh.y <= topY - bottomY) add(`s${sh.id}`, "vaste legplank", bottomY + sh.y + k.shelf / 2, zb, d - 20 - sh.inset, j.shelves);
+  }
+  if (!L) for (const v of c.interior.dividers) if (v.x > 0 && v.x < w - 2 * s) {
+    if (k.bottomPanel) out.push({ id: `v${v.id}-b`, name: "Tussenschot ↔ bodem", axis: "y", at: bottomY, dir: 1, mid: s + v.x, z0: zb, z1: d - 20, kind: j.shelves, face: k.bottom, short: false });
+    if (k.topPanel === "panel") out.push({ id: `v${v.id}-t`, name: "Tussenschot ↔ bovenpaneel", axis: "y", at: topY, dir: -1, mid: s + v.x, z0: zb, z1: d - 20, kind: j.shelves, face: k.top, short: false });
+  }
+  return out;
+}
+export const jointPositions = (jt: Joint, c: CabinetConfig) => spaced(jt.z1 - jt.z0, jt.short ? 25 : Math.min(c.joinery.first, (jt.z1 - jt.z0) / 3), jt.short ? 1000 : c.joinery.pitch).map((z) => jt.z0 + z);
+
+function connectorAt(idp: string, jt: Joint, z: number): Part[] {
+  const P = (u: number, dz = 0): V3 => (jt.axis === "x" ? [jt.at + jt.dir * u, jt.mid, z + dz] : [jt.mid, jt.at + jt.dir * u, z + dz]);
+  const across = jt.axis === "x" ? "y" : "x";
+  const bx = (key: string, name: string, role: Role, len: number, thick: number, wide: number, u: number) => box(`${idp}${key}`, name, role, jt.axis === "x" ? [len, thick, wide] : [thick, len, wide], P(u));
+  switch (jt.kind) {
+    case "dowel": return [cyl(`${idp}d`, "Deuvel 8 × 30", "wood", 8, 30, P(5), jt.axis)];
+    case "lamello": return [bx("l", "Lamello nr. 20", "wood", 23, 4, 56, 0)];
+    case "clamex": return [bx("c", "Clamex P-14", "dark", 20, 8, 66, 0)];
+    case "domino": return [bx("o", "Domino 8 × 40", "wood", 40, 8, 22, 5)];
+    case "confirmat": return [cyl(`${idp}s`, "Confirmatschroef 7 × 50", "metal", 7, 50, P(25 - jt.face), jt.axis)];
+    case "screw": return [cyl(`${idp}s`, "Schroef 4 × 50", "metal", 4, 50, P(25 - jt.face), jt.axis)];
+    case "pocket": return [cyl(`${idp}s`, "Pocket-hole schroef", "metal", 4, 32, P(12), jt.axis)];
+    case "dowel_cam": return [cyl(`${idp}k`, "Excenter 15 mm", "metal", 15, 13, P(34), across), cyl(`${idp}b`, "Verbindingsbout", "metal", 7, 34, P(17), jt.axis), cyl(`${idp}d`, "Deuvel 8 × 30", "wood", 8, 30, P(5, 32), jt.axis)];
+  }
+}
+const legCount = (c: CabinetConfig, dims: Dims, mount: Mount) => (mount === "wall" || plinthOf(c, mount) <= 0 || c.hardware.legs !== "adjustable" ? 0 : c.shape === "L" || c.shape === "diagonal" ? 6 : dims.w > 900 ? 6 : 4);
+/** Connections, legs and hangers as drawable parts (ids start with "cx-"). */
+export function connectorParts(c: CabinetConfig, dims: Dims, mount: Mount): Part[] {
+  const { w, h, d } = dims, k = c.construction, pl = Math.min(plinthOf(c, mount), h / 3), out: Part[] = [];
+  for (const jt of cabinetJoints(c, dims, mount)) jointPositions(jt, c).forEach((z, i) => out.push(...connectorAt(`cx-${jt.id}-${i}`, jt, z)));
+  const legs = legCount(c, dims, mount), zf = Math.max(80, d - k.plinthRecess - 70);
+  if (legs) { const xs = legs === 6 ? [60, w / 2, w - 60] : [60, w - 60]; xs.forEach((x, i) => [70, zf].forEach((z, n) => out.push(cyl(`cx-leg-${i}${n}`, "Stelpoot", "dark", 34, pl, [x, pl / 2, z]), cyl(`cx-foot-${i}${n}`, "Stelpoot", "dark", 60, 8, [x, 4, z])))); }
+  if (mount !== "wall" && pl > 0 && c.hardware.legs === "fixed") [k.side / 2, w - k.side / 2].forEach((x, i) => out.push(box(`cx-base-${i}`, "Sokkel", "interior", [k.side, pl, zf], [x, pl / 2, zf / 2])));
+  if (mount === "wall" && c.hardware.hanger !== "screws") {
+    const y = h - (k.topPanel === "none" ? 0 : k.top) - 32, z = (k.backPanel ? k.back : 0) + 11;
+    [k.side + 24, w - k.side - 24].forEach((x, i) => out.push(box(`cx-hang-${i}`, "Ophangbeugel", "metal", [44, 60, 22], [x, y, z])));
+    out.push(box("cx-rail", "Ophangrail", "metal", [w - 40, 30, 3], [w / 2, y + 20, -1.5]));
+  }
+  return out;
+}
+
+export type HardwareLine = { key: string; group: "Verbindingen" | "Scharnieren en kleppen" | "Grepen" | "Laden" | "Korpus" | "Interieur" | "Eigen beslag"; name: string; qty: number; unit: "st" | "m"; /** Follows the cabinet's size or contents. */ variable: boolean; rule: string; /** Quantity formula for the price calculation (variables w, h, d, doors, drawers, shelves). */ formula: string; hardwareId?: string | null };
+/** Every connection and fitting the configuration needs at these dimensions. */
+export function hardwareList(c: CabinetConfig, dims: Dims, mount: Mount, handle: "bar" | "knob" | "none" = "bar"): HardwareLine[] {
+  const { w, h } = dims, k = c.construction, hw = c.hardware, out: HardwareLine[] = [];
+  const add = (line: HardwareLine) => { const same = out.find((o) => o.key === line.key); if (same) { same.qty += line.qty; same.formula = /^[\d.]+$/.test(same.formula) && /^[\d.]+$/.test(line.formula) ? String(same.qty) : `${same.formula} + ${line.formula}`; } else if (line.qty > 0) out.push(line); };
+  const round = (n: number) => Math.round(n * 1000) / 1000;
+
+  const joints = cabinetJoints(c, dims, mount), off = (k.backPanel ? k.back : 0) + 2 * c.joinery.first;
+  const tally = new Map<string, { full: number; fixed: number; qty: number }>();
+  for (const jt of joints) {
+    const n = jointPositions(jt, c).length;
+    for (const name of JOINT_ITEMS[jt.kind]) { const t = tally.get(name) ?? { full: 0, fixed: 0, qty: 0 }; t.qty += n; if (jt.short) t.fixed += n; else t.full++; tally.set(name, t); }
+  }
+  for (const [name, t] of tally) add({ key: `joint:${name}`, group: "Verbindingen", name, qty: t.qty, unit: "st", variable: t.full > 0, rule: `hoogstens ${c.joinery.pitch} mm uit elkaar, ${c.joinery.first} mm van de rand`, formula: [t.full ? `${t.full} * MAX(2, CEIL((d - ${round(off)}) / ${c.joinery.pitch}) + 1)` : "", t.fixed ? String(t.fixed) : ""].filter(Boolean).join(" + ") });
+  if (k.backPanel && c.joinery.back !== "groove") {
+    const step = c.joinery.back === "nailed" ? 150 : 200, n = Math.ceil((2 * (w + h)) / step);
+    add({ key: "back", group: "Verbindingen", name: c.joinery.back === "nailed" ? "Nagels of nieten achterwand" : "Schroef 3,5 × 16 mm achterwand", qty: n, unit: "st", variable: true, rule: `elke ${step} mm rondom`, formula: `CEIL(2 * (w + h) / ${step})` });
+  }
+
+  const pl = plinthOf(c, mount), zones = layoutZones(c.zones, h, pl), handleKind = hw.pushToOpen ? "none" : hw.handle === "model" ? handle : hw.handle;
+  let doors = 0, fronts = 0, hinges = 0, handles = 0, pushers = 0;
+  const corner = c.shape === "L" || c.shape === "diagonal";
+  for (const { zone, y0, y1 } of zones) {
+    const fh = Math.max(0, y1 - y0 - k.gap);
+    if (zone.kind === "doors") for (const dr of corner ? zone.doors.slice(0, 1) : zone.doors) {
+      doors++; fronts++;
+      if (sideHinged(dr.hinge)) { const n = hingeCount(fh, hw.hingeCount) * (corner && c.shape === "L" ? 2 : 1); hinges += n; }
+      else if (dr.hinge === "top" || dr.hinge === "lift" || dr.hinge === "fold") add({ key: `flap:${dr.hinge}`, group: "Scharnieren en kleppen", name: `Klepbeslag ${HINGES[dr.hinge]} (set)`, qty: 1, unit: "st", variable: false, rule: "1 set per klep", formula: "1" });
+      else if (dr.hinge === "bottom") { add({ key: "flap:bottom", group: "Scharnieren en kleppen", name: "Klepscharnier", qty: 2, unit: "st", variable: false, rule: "2 per klep", formula: "2" }); add({ key: "flap:stay", group: "Scharnieren en kleppen", name: "Klephouder", qty: 1, unit: "st", variable: false, rule: "1 per klep", formula: "1" }); }
+      else add({ key: "slide", group: "Scharnieren en kleppen", name: "Schuifdeurbeslag (set per deur)", qty: 1, unit: "st", variable: false, rule: "1 set per schuifdeur", formula: "1" });
+      if (dr.hinge.startsWith("bifold")) add({ key: "bifold", group: "Scharnieren en kleppen", name: "Vouwdeurscharnier (middenscharnier)", qty: hingeCount(fh, hw.hingeCount), unit: "st", variable: hw.hingeCount === 0, rule: "tussen de twee deurdelen", formula: String(hingeCount(fh, hw.hingeCount)) });
+      if (handleKind !== "none") handles++; else if (hw.pushToOpen) pushers++;
+    }
+    if (zone.kind === "drawer") {
+      fronts += zone.columns;
+      const dw = zone.drawer, tip = dw.motion === "tipon" || dw.motion === "tipon_blumotion" || dw.motion === "servo";
+      if (handleKind !== "none" && (!tip || handleKind === "grip")) handles += zone.columns;
+      add(drawerLine(dw, zone.columns, dims.d - (k.backPanel ? k.back : 0) - 5));
+    }
+  }
+  for (const inn of c.interior.inner) add(drawerLine(inn.drawer, 1, dims.d - (k.backPanel ? k.back : 0) - 25, "Binnenlade "));
+  if (hinges) {
+    const perDoor = hw.hingeCount > 0, formula = perDoor ? `doors * ${hw.hingeCount}` : String(hinges);
+    add({ key: "hinge", group: "Scharnieren en kleppen", name: `${HINGE_TYPES[hw.hinge]}${hw.softClose ? " met demping" : ""}`, qty: hinges, unit: "st", variable: !perDoor, rule: perDoor ? `vast ${hw.hingeCount} per deur` : "volgt de deurhoogte (2 tot 900 mm, daarna 3, 4, 5, 6)", formula });
+    add({ key: "plate", group: "Scharnieren en kleppen", name: "Montageplaat scharnier", qty: hinges, unit: "st", variable: !perDoor, rule: "1 per scharnier", formula });
+  }
+  if (handles) {
+    const fit = hw.handleFit, label = handleKind === "bar" ? "Stanggreep" : handleKind === "knob" ? "Knop" : handleKind === "grip" ? "Greeplijst" : "Randgreep";
+    const size = handleKind === "knob" ? "" : fit === "fixed" ? ` ${Math.round(hw.handleLength)} mm` : fit === "full" ? " op frontmaat" : " (lengte volgt het front)";
+    add({ key: "handle", group: "Grepen", name: `${label}${size}`, qty: handles, unit: "st", variable: fit !== "fixed" && handleKind !== "knob", rule: "1 per front", formula: String(handles) });
+  }
+  if (pushers) add({ key: "push", group: "Grepen", name: "Push-to-open drukker", qty: pushers, unit: "st", variable: false, rule: "1 per deur", formula: String(pushers) });
+
+  const pins = c.interior.shelves.filter((sh) => !sh.fixed && !sh.glass).length, glass = c.interior.shelves.filter((sh) => sh.glass).length;
+  if (pins) add({ key: "pins", group: "Interieur", name: "Plankdrager 5 mm", qty: pins * 4, unit: "st", variable: false, rule: "4 per losse legplank", formula: String(pins * 4) });
+  if (glass) add({ key: "glasspins", group: "Interieur", name: "Glasplaatdrager", qty: glass * 4, unit: "st", variable: false, rule: "4 per glazen legplank", formula: String(glass * 4) });
+  for (const a of c.interior.accessories) add({ key: `acc:${a.kind}`, group: "Interieur", name: ACCESSORIES[a.kind], qty: 1, unit: "st", variable: false, rule: "per stuk", formula: "1" });
+
+  const legs = legCount(c, dims, mount);
+  if (legs) { add({ key: "legs", group: "Korpus", name: `Stelpoot ${Math.round(pl)} mm`, qty: legs, unit: "st", variable: true, rule: "4 tot 900 mm breed, daarboven 6", formula: c.shape === "L" || c.shape === "diagonal" ? "6" : "IF(w > 900, 6, 4)" }); add({ key: "plinthclip", group: "Korpus", name: "Plintclip", qty: legs / 2, unit: "st", variable: true, rule: "1 per voorste poot", formula: c.shape === "L" || c.shape === "diagonal" ? "3" : "IF(w > 900, 3, 2)" }); }
+  if (mount === "wall") {
+    if (hw.hanger === "screws") add({ key: "wallscrews", group: "Korpus", name: "Bevestigingsschroef met plug", qty: 4, unit: "st", variable: false, rule: "4 per kast", formula: "4" });
+    else { add({ key: "hanger", group: "Korpus", name: HANGERS[hw.hanger].replace(" + rail", ""), qty: 2, unit: "st", variable: false, rule: "2 per kast", formula: "2" }); add({ key: "rail", group: "Korpus", name: "Ophangrail", qty: round(w / 1000), unit: "m", variable: true, rule: "kastbreedte", formula: "w / 1000" }); }
+  }
+
+  const counts = countComponents(c);
+  for (const e of hw.extra) {
+    const by = { fixed: [1, ""], door: [doors, "doors * "], drawer: [counts.drawers, "drawers * "], front: [fronts, "(doors + drawers) * "], shelf: [counts.shelves, "shelves * "], hinge: [hinges, ""], width: [w / 1000, "w / 1000 * "], height: [h / 1000, "h / 1000 * "] } as const;
+    const [n, f] = by[e.mode], qty = round(n * e.qty);
+    out.push({ key: `extra:${e.id}`, group: "Eigen beslag", name: e.name || "Beslag", qty, unit: e.mode === "width" || e.mode === "height" ? "m" : "st", variable: e.mode !== "fixed", rule: `${QTY_MODES[e.mode]} × ${e.qty}`, formula: e.mode === "hinge" ? String(qty) : `${f}${e.qty}`, hardwareId: e.hardwareId });
+  }
+  return out;
+}
+function drawerLine(dw: Drawer, n: number, depth: number, prefix = ""): HardwareLine {
+  const frame = dw.system === "frame", nl = dw.length || nominalLength(depth);
+  const name = frame ? `${prefix}${LEGRABOX.systems.frame}` : `${prefix}${LEGRABOX.systems[dw.system]} ${dw.side} · ${nl} mm · ${LEGRABOX.loads[dw.load]} · ${LEGRABOX.motions[dw.motion]}`;
+  return { key: `drawer:${name}`, group: "Laden", name, qty: n, unit: "st", variable: !frame && dw.length === 0, rule: !frame && dw.length === 0 ? "lengte volgt de kastdiepte" : "1 set per lade", formula: String(n) };
+}

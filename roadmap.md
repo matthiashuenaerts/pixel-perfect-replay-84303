@@ -21,3 +21,4 @@
 - [ ] Check in the signed-in app: paper space tools, printing with pictures, 3D measuring and zoom, render presets (not browser-tested, on user request).
 
 - [x] Current request: improve library display/input, material CSV preview/import/export, image URLs (compilation and 115 automated tests pass; signed-in UI and live CSV submission not exercised).
+- [x] Library cabinet builder: 3D preview (solid, see-through, pulled apart), type picker for new cabinets, connections (dowels, cams, Lamello, Clamex, Domino, screws), hinges, handle sizing, legs/hangers, own fixed or variable hardware, hardware list to cost structure (code checks and tests pass; not opened in the signed-in app).

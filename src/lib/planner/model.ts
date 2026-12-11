@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { Item } from "@/lib/library";
-import { cabinetConfigSchema } from "./cabinet";
+import { cabinetConfigSchema, type CabinetConfig } from "./cabinet";
 const point = z.object({ x: z.number().finite(), y: z.number().finite() });
 export const wallSchema = z.object({
   id: z.string().uuid(),
@@ -288,6 +288,12 @@ export function snapshotItem(item: Item): Snapshot {
     depth_step,
   };
 }
+/** The construction saved with a library cabinet, when it has one. */
+export function libraryConfig(item: { config?: unknown }): CabinetConfig | null {
+  if (!item.config || typeof item.config !== "object") return null;
+  const parsed = cabinetConfigSchema.safeParse(item.config);
+  return parsed.success ? parsed.data : null;
+}
 export function placeItem(item: Item, roomId: string, x = 0, y = 0): Placed {
   const slots: Record<string, string> = {};
   if (
@@ -297,6 +303,7 @@ export function placeItem(item: Item, roomId: string, x = 0, y = 0): Placed {
   )
     for (const [k, v] of Object.entries(item.material_slots))
       if (typeof v === "string") slots[k] = v;
+  const config = libraryConfig(item);
   return {
     id: crypto.randomUUID(),
     roomId,
@@ -312,5 +319,6 @@ export function placeItem(item: Item, roomId: string, x = 0, y = 0): Placed {
     run: "",
     notes: "",
     snapshot: snapshotItem(item),
+    ...(config ? { config } : {}),
   };
 }

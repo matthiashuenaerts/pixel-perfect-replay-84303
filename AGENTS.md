@@ -48,3 +48,5 @@ use the editor.
 
 - Material CSV imports use the permission-checked, security-invoker `import_materials_csv` RPC for atomic material/price writes; validate CSV before confirmation. Why: failed imports must not leave partial materials.
 - Library image and material texture references may be private storage paths or HTTP(S) image URLs; resolve both in catalog and studio. Why: image links must work consistently without storage signing.
+- A library cabinet's construction lives in `library_items.config` (same `cabinetConfigSchema`) and is copied onto the placed item; the library builder reuses `CabinetConfigurator` with a one-item scene. Why: one configurator and one build path for library and project.
+- Connections and fittings are data in `cabinet.ts`: `cabinetJoints`/`connectorParts` (drawn only with `detail`, ids `cx-`) and `hardwareList`, whose lines carry a quantity formula for the cost structure. Why: rooms stay light while the builder and the price use the same counts.

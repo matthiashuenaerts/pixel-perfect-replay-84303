@@ -450,6 +450,7 @@ export type Database = {
         Row: {
           category_id: string | null
           collection_id: string | null
+          config: Json | null
           created_at: string
           deleted_at: string | null
           depth_max: number
@@ -485,6 +486,7 @@ export type Database = {
         Insert: {
           category_id?: string | null
           collection_id?: string | null
+          config?: Json | null
           created_at?: string
           deleted_at?: string | null
           depth_max?: number
@@ -519,6 +521,7 @@ export type Database = {
         Update: {
           category_id?: string | null
           collection_id?: string | null
+          config?: Json | null
           created_at?: string
           deleted_at?: string | null
           depth_max?: number

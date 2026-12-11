@@ -1,9 +1,9 @@
 import { pageMeta } from "@/lib/seo";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import Decimal from "decimal.js";
-import { ArrowLeft, Copy, Plus, Trash2, Upload } from "lucide-react";
+import { ArrowLeft, Copy, DoorClosed, DoorOpen, ListPlus, Plus, Trash2, TriangleAlert, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/app/AppShell";
 import { CabinetElevation } from "@/components/app/CabinetElevation";
@@ -23,6 +23,13 @@ import {
   SLOT_KINDS, validateImageReference, uploadLibraryFile, useSignedUrl, type ComponentRow, type Item,
 } from "@/lib/library";
 import { useActiveOrg } from "@/lib/org";
+import { CabinetConfigurator } from "@/components/projects/CabinetConfigurator";
+import { PRESETS, buildCabinet, countComponents, deriveConfig, hardwareList, presetConfig, type CabinetConfig, type Mount, type Role } from "@/lib/planner/cabinet";
+import { libraryConfig, newScene, placeItem, rectangleRoom, snapshotItem, type Scene } from "@/lib/planner/model";
+
+const CabinetPreview = lazy(() => import("@/components/library/CabinetPreview"));
+const PREVIEW_ID = "00000000-0000-4000-8000-000000000001";
+const SIZES: Record<Mount, { h: number; d: number }> = { floor: { h: 870, d: 580 }, tall: { h: 2200, d: 580 }, wall: { h: 720, d: 350 } };
 
 export const Route = createFileRoute("/_authenticated/library/$itemId")({
   head: () => ({ meta: [...pageMeta("Library item", "Configure cabinet dimensions, material slots and cost components in KitchenFlow.")] }),
@@ -59,6 +66,13 @@ function ItemPage() {
   useEffect(() => { if (item) { setF(item); setSample({ w: item.width_mm, h: item.height_mm, d: item.depth_mm }); } }, [item]);
   useEffect(() => { if (comps.data) { setRows(comps.data); setRemoved([]); } }, [comps.data]);
   const image = useSignedUrl(f?.image_path);
+  const [open, setOpen] = useState<string[]>([]), [xray, setXray] = useState(false), [explode, setExplode] = useState(0), [detail, setDetail] = useState(true), [hover, setHover] = useState<string | null>(null);
+  const base = useMemo(() => newScene(rectangleRoom()), []);
+  const isCabinet = !!f && (f.mount === "floor" || f.mount === "wall" || f.mount === "tall");
+  const mount: Mount = f?.mount === "wall" ? "wall" : f?.mount === "tall" ? "tall" : "floor";
+  const saved = useMemo(() => (f ? libraryConfig(f) : null), [f?.config]);
+  const config = useMemo(() => (f && isCabinet ? saved ?? deriveConfig(snapshotItem(f), sample) : null), [saved, isCabinet, f?.name, f?.mount, f?.door_count, f?.drawer_count, f?.shelf_count, sample]);
+  const built = useMemo(() => (config ? buildCabinet(config, sample, { mount, handle: "bar", style: "flat", z: mount === "wall" ? 1450 : 0, detail }) : null), [config, sample, mount, detail]);
 
   const slots = (f?.material_slots ?? {}) as Record<string, string>;
   const result = useMemo(() => {
@@ -109,7 +123,8 @@ function ItemPage() {
     setBusy(true);
     const { id, created_at, updated_at, organization_id, source_item_id, ...rest } = f;
     void created_at; void updated_at; void organization_id; void source_item_id;
-    const up = await supabase.from("library_items").update({ ...rest, version: f.version + 1 }).eq("id", id);
+    const construction = saved ? ({ ...saved, name: f.name.trim().slice(0, 120) } as never) : rest.config;
+    const up = await supabase.from("library_items").update({ ...rest, config: construction, version: f.version + 1 }).eq("id", id);
     let error = up.error;
     if (!error && removed.length) error = (await supabase.from("library_item_components").delete().in("id", removed)).error;
     if (!error && costs) {
@@ -133,6 +148,43 @@ function ItemPage() {
   }
 
   const frontColor = mats.data?.find((m) => m.id === slots["front"])?.color;
+  const dimPatch = (w: number, h: number, d: number) => ({ width_mm: w, width_min: Math.min(f.width_min, w), width_max: Math.max(f.width_max, w), height_mm: h, height_min: Math.min(f.height_min, h), height_max: Math.max(f.height_max, h), depth_mm: d, depth_min: Math.min(f.depth_min, d), depth_max: Math.max(f.depth_max, d) });
+  const applyConfig = (next: CabinetConfig, extra: Partial<Item> = {}) => { const n = countComponents(next); setF((p) => (p ? { ...p, ...extra, config: next as never, door_count: n.doors, drawer_count: n.drawers, shelf_count: n.shelves } : p)); };
+  const placed = config ? { ...placeItem(f, base.rooms[0]?.id ?? PREVIEW_ID), id: PREVIEW_ID, w: sample.w, h: sample.h, d: sample.d, config } : null;
+  const scene: Scene | null = placed ? { ...base, items: [placed] } : null;
+  function fromScene(next: Scene) {
+    const it = next.items[0]; if (!it || !it.config) return;
+    setSample({ w: it.w, h: it.h, d: it.d });
+    applyConfig(it.config, { ...dimPatch(it.w, it.h, it.d), material_slots: it.slots });
+  }
+  function replaceType(key: string) {
+    const preset = PRESETS.find((x) => `preset:${x.key}` === key); if (!preset) return;
+    const same = preset.mount === mount, dims = { w: preset.w, h: preset.h ?? (same ? sample.h : SIZES[preset.mount].h), d: preset.d ?? (same ? sample.d : SIZES[preset.mount].d) };
+    setSample(dims); setOpen([]);
+    applyConfig(presetConfig(preset, dims), { ...dimPatch(dims.w, dims.h, dims.d), mount: preset.mount });
+  }
+  const tone = (slot: string) => mats.data?.find((m) => m.id === slots[slot])?.color;
+  const colors: Partial<Record<Role, string>> = {};
+  for (const [role, slot] of [["front", "front"], ["carcass", "carcass"], ["interior", "interior"], ["shelf", "shelf"], ["back", "back"], ["plinth", "plinth"], ["handle", "handle"]] as const) {
+    const c = config?.colors[role] ?? tone(slot) ?? (role === "interior" || role === "shelf" || role === "back" ? tone("carcass") : role === "plinth" ? tone("front") : undefined);
+    if (c) colors[role] = c;
+  }
+  const moverIds = built?.movers.map((m) => m.id) ?? [];
+  const lines = config ? hardwareList(config, sample, mount) : [];
+  function hardwareToCosts() {
+    let added = 0, updated = 0;
+    setRows((rs) => {
+      const next = [...rs];
+      for (const l of lines) {
+        const at = next.findIndex((r) => r.kind === "hardware" && r.label === l.name), found = at >= 0 ? next[at] : undefined;
+        if (found) { if (found.quantity_formula !== l.formula) { next[at] = { ...found, quantity_formula: l.formula }; updated++; } }
+        else { next.push({ id: crypto.randomUUID(), item_id: itemId, organization_id: orgId, kind: "hardware", label: l.name, material_slot: null, material_id: null, hardware_id: l.hardwareId ?? null, labor_operation_id: null, quantity_formula: l.formula, unit_cost: null, sort: next.length, _new: true }); added++; }
+      }
+      return next;
+    });
+    toast.success(`Beslaglijst overgenomen: ${lines.length} regels. Koppel per regel een artikel of prijs en bewaar.`);
+    void added; void updated;
+  }
 
   return (
     <>
@@ -145,6 +197,40 @@ function ItemPage() {
           {editable && <Button size="sm" onClick={save} disabled={busy}>Save</Button>}
         </div>
       </PageHeader>
+
+      {isCabinet && config && built && scene && placed && (
+        <Card className="mb-6 overflow-hidden">
+          <CardHeader className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
+            <div className="min-w-0"><CardTitle className="text-lg">Kastbouwer</CardTitle><p className="text-sm text-muted-foreground">Stel de kast op, kies verbindingen en beslag en bekijk het resultaat in 3D. {saved ? "" : "Nog niet opgebouwd: dit is een voorstel uit de artikelgegevens."}</p></div>
+            {costs && editable && <Button type="button" size="sm" variant="outline" onClick={hardwareToCosts}><ListPlus /> Beslaglijst naar kostprijs</Button>}
+          </CardHeader>
+          <CardContent className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_400px]">
+            <div className="min-w-0 space-y-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex rounded-md bg-muted p-1" role="group" aria-label="Weergave">
+                  {([[false, "Massief"], [true, "Doorzicht"]] as const).map(([v, text]) => <button key={text} type="button" aria-pressed={xray === v} className={`rounded px-2.5 py-1 text-xs font-medium ${xray === v ? "bg-background shadow-xs" : "text-muted-foreground"}`} onClick={() => setXray(v)}>{text}</button>)}
+                </div>
+                <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={detail} onChange={(e) => setDetail(e.target.checked)} />Verbindingen en poten tonen</label>
+                <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => setOpen(moverIds.map((m) => `${PREVIEW_ID}:${m}`))}><DoorOpen /> Alles open</Button>
+                <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => setOpen([])}><DoorClosed /> Alles dicht</Button>
+                <label className="flex min-w-40 flex-1 items-center gap-2 text-xs">Uit elkaar<Slider aria-label="Onderdelen uit elkaar" min={0} max={1} step={0.05} value={[explode]} onValueChange={([v]) => setExplode(v ?? 0)} /></label>
+              </div>
+              <div className="relative h-[420px] overflow-hidden rounded-md border border-border lg:h-[560px]">
+                <Suspense fallback={<p className="p-4 text-sm text-muted-foreground">3D-weergave laden…</p>}>
+                  <CabinetPreview built={built} dims={sample} colors={colors} xray={xray} explode={explode} onHover={setHover}
+                    open={open.map((k) => k.slice(PREVIEW_ID.length + 1))} onToggle={(m) => { const key = `${PREVIEW_ID}:${m}`; setOpen((o) => (o.includes(key) ? o.filter((x) => x !== key) : [...o, key])); }} />
+                </Suspense>
+                <p className="pointer-events-none absolute left-2 top-2 rounded bg-background/85 px-2 py-1 text-xs">{hover ?? `${sample.w} × ${sample.h} × ${sample.d} mm · klik op een deur of lade om ze te openen`}</p>
+                {xray && <p className="pointer-events-none absolute bottom-2 left-2 flex flex-wrap gap-3 rounded bg-background/85 px-2 py-1 text-[11px]"><span><i className="mr-1 inline-block size-2 rounded-full" style={{ background: "#e07b1a" }} />hout (deuvel, lamello, domino)</span><span><i className="mr-1 inline-block size-2 rounded-full" style={{ background: "#2563eb" }} />metaal (excenter, schroef, scharnier)</span><span><i className="mr-1 inline-block size-2 rounded-full" style={{ background: "#7c3aed" }} />kunststof (Clamex, poten)</span></p>}
+              </div>
+              {built.warnings.length > 0 && <div className="rounded-md border border-destructive/40 p-2">{built.warnings.map((n) => <p key={n} className="flex gap-1 text-xs text-destructive"><TriangleAlert className="mt-0.5 size-3 shrink-0" />{n}</p>)}</div>}
+            </div>
+            <div className="min-w-0 lg:max-h-[640px] lg:overflow-y-auto lg:pr-1">
+              <CabinetConfigurator library item={placed} scene={scene} materials={mats.data ?? []} selected={[PREVIEW_ID]} readonly={!editable} onChange={fromScene} open={open} onOpen={setOpen} onType={replaceType} catalogue={(hw.data ?? []).map((x) => ({ id: x.id, name: x.name }))} />
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
         <fieldset disabled={!editable} className="min-w-0 space-y-6">

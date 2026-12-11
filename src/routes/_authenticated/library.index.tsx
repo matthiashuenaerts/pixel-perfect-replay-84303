@@ -14,6 +14,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { supabase } from "@/integrations/supabase/client";
 import { categoriesQuery, collectionsQuery, download, itemsQuery, materialsQuery, parseCsv, toCsv, useSignedUrl, validateImageReference, type Item } from "@/lib/library";
 import { useActiveOrg } from "@/lib/org";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { PRESETS, PRESET_GROUPS, countComponents, presetConfig, type Preset } from "@/lib/planner/cabinet";
+
+const presetDims = (p: Preset) => ({ w: p.w, h: p.h ?? (p.mount === "tall" ? 2200 : p.mount === "wall" ? 720 : 870), d: p.d ?? (p.mount === "wall" ? 350 : 580) });
+const TYPES = PRESETS.map((p) => { const dims = presetDims(p), config = presetConfig(p, dims); return { p, dims, config, n: countComponents(config) }; });
 
 type Search = { q?: string; cat?: string; scope?: "all" | "starter" | "mine"; view?: string; sort?: string };
 export const Route = createFileRoute("/_authenticated/library/")({
@@ -52,6 +57,7 @@ function Library() {
         (!s || i.name.toLowerCase().includes(s) || (i.sku ?? "").toLowerCase().includes(s) || i.tags.some((t) => t.toLowerCase().includes(s))),
     ).sort((a, b) => sort === "width" ? a.width_mm - b.width_mm : sort === "updated" ? b.updated_at.localeCompare(a.updated_at) : a.name.localeCompare(b.name));
   }, [items.data, q, cat, scope, orgId, sort]);
+  const [picking, setPicking] = useState(false);
   if (!org) return null;
 
   const catName = (id: string | null) => cats.data?.find((c) => c.id === id)?.name ?? "—";
@@ -68,8 +74,13 @@ function Library() {
     toast.success("Added to your library");
     nav({ to: "/library/$itemId", params: { itemId: data } });
   }
-  async function createNew() {
-    const { data, error } = await supabase.from("library_items").insert({ organization_id: orgId, name: "Nieuwe kast", category_id: cats.data?.[0]?.id ?? null }).select("id").single();
+  async function createNew(type?: (typeof TYPES)[number]) {
+    const { data, error } = await supabase.from("library_items").insert(type ? {
+      organization_id: orgId, name: type.p.name, category_id: cats.data?.[0]?.id ?? null, mount: type.p.mount, config: type.config as never,
+      width_mm: type.dims.w, width_min: Math.min(150, type.dims.w), width_max: Math.max(1200, type.dims.w), height_mm: type.dims.h, height_min: Math.min(200, type.dims.h), height_max: Math.max(2600, type.dims.h),
+      depth_mm: type.dims.d, depth_min: Math.min(200, type.dims.d), depth_max: Math.max(900, type.dims.d), door_count: type.n.doors, drawer_count: type.n.drawers, shelf_count: type.n.shelves,
+    } : { organization_id: orgId, name: "Nieuw artikel", category_id: cats.data?.[0]?.id ?? null }).select("id").single();
+    setPicking(false);
     if (error) { toast.error(error.message); return; }
     await qc.invalidateQueries({ queryKey: ["lib", "items"] });
     nav({ to: "/library/$itemId", params: { itemId: data.id } });
@@ -128,11 +139,26 @@ function Library() {
             <>
               <Button variant="outline" size="sm" disabled={busy} onClick={() => fileRef.current?.click()}><Upload /> Import CSV</Button>
               <input ref={fileRef} type="file" accept=".csv,text/csv" className="hidden" onChange={(e) => e.target.files?.[0] && importCsv(e.target.files[0])} />
-              <Button size="sm" onClick={createNew}><Plus /> New item</Button>
+              <Button size="sm" onClick={() => setPicking(true)}><Plus /> New cabinet</Button>
             </>
           )}
         </div>
       </PageHeader>
+      <Dialog open={picking} onOpenChange={setPicking}>
+        <DialogContent className="max-h-[85vh] max-w-4xl overflow-y-auto">
+          <DialogHeader><DialogTitle>Nieuwe kast</DialogTitle><DialogDescription>Kies een kasttype om mee te starten. Daarna pas je in de kastbouwer maten, fronten, verbindingen en beslag aan.</DialogDescription></DialogHeader>
+          {PRESET_GROUPS.map((g) => <section key={g} className="space-y-2">
+            <h3 className="text-sm font-medium">{g}</h3>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-5">
+              {TYPES.filter((t) => t.p.group === g).map((t) => <button key={t.p.key} type="button" className="rounded-md border border-border p-2 text-left hover:border-primary hover:bg-muted/50" onClick={() => createNew(t)}>
+                <CabinetElevation w={t.dims.w} h={t.dims.h} doors={t.n.doors} drawers={t.n.drawers} mount={t.p.mount} className="mx-auto h-20" />
+                <span className="mt-1 block text-xs font-medium leading-tight">{t.p.name}</span><span className="block text-[11px] text-muted-foreground">{t.dims.w} × {t.dims.h} × {t.dims.d}</span>
+              </button>)}
+            </div>
+          </section>)}
+          <Button variant="outline" onClick={() => createNew()}>Leeg artikel (geen kast, bv. plint of accessoire)</Button>
+        </DialogContent>
+      </Dialog>
       <div className="mb-6 grid gap-3 sm:grid-cols-[minmax(0,1fr)_220px_160px]">
         <div className="relative">
           <Search className="absolute top-2.5 left-3 size-4 text-muted-foreground" />
