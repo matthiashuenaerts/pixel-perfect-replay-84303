@@ -1253,6 +1253,10 @@ export type Database = {
         Args: { _org: string; _perm: string }
         Returns: boolean
       }
+      import_materials_csv: {
+        Args: { _org: string; _rows: Json }
+        Returns: number
+      }
       is_org_member: { Args: { _org: string }; Returns: boolean }
       org_role: {
         Args: { _org: string }
