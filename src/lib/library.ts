@@ -2,6 +2,7 @@ import { queryOptions, useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
 import type { PriceBook } from "./engine/cost";
+import { articleMap, setPrice, type SetPart } from "./planner/hardware";
 
 export type Item = Tables<"library_items">;
 export type Material = Tables<"materials"> & { price: Tables<"material_prices"> | null };
@@ -57,6 +58,14 @@ export const hardwareQuery = (orgId: string) =>
       return scoped(data, orgId);
     },
   });
+export const hardwarePartsQuery = (orgId: string) =>
+  queryOptions({
+    queryKey: ["lib", "hardware", "parts", orgId],
+    queryFn: async () => {
+      const { data } = await supabase.from("hardware_parts").select("*").order("sort"); // empty when the role can't see costs
+      return scoped(data, orgId);
+    },
+  });
 export const laborQuery = (orgId: string) =>
   queryOptions({
     queryKey: ["lib", "labor", orgId],
@@ -93,12 +102,14 @@ export const componentsQuery = (itemIds: string[] | "all", orgId: string) =>
     },
   });
 
-export function buildPriceBook(materials: Material[], hardware: Tables<"hardware">[], labor: Tables<"labor_operations">[]): PriceBook {
+/** Hardware prices include the sub-articles of combined articles (a hinge with its mounting plate and cover cap). */
+export function buildPriceBook(materials: Material[], hardware: Tables<"hardware">[], labor: Tables<"labor_operations">[], parts: SetPart[] = []): PriceBook {
+  const articles = articleMap(hardware);
   return {
     materials: Object.fromEntries(
       materials.filter((m) => m.price).map((m) => [m.id, { id: m.id, name: m.name, price: m.price!.price, unit: m.price!.unit, waste_pct: m.price!.waste_pct, thickness_mm: m.thickness_mm }]),
     ),
-    hardware: Object.fromEntries(hardware.map((h) => [h.id, { name: h.name, unit_price: h.unit_price }])),
+    hardware: Object.fromEntries(hardware.map((h) => [h.id, { name: h.name, unit_price: parts.length ? setPrice(h.id, articles, parts).toString() : h.unit_price }])),
     labor: Object.fromEntries(labor.map((l) => [l.id, { name: l.name, hourly_rate: l.hourly_rate }])),
   };
 }

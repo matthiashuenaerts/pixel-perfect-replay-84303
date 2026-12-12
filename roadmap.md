@@ -22,3 +22,4 @@
 
 - [x] Current request: improve library display/input, material CSV preview/import/export, image URLs (compilation and 115 automated tests pass; signed-in UI and live CSV submission not exercised).
 - [x] Library cabinet builder: 3D preview (solid, see-through, pulled apart), type picker for new cabinets, connections (dowels, cams, Lamello, Clamex, Domino, screws), hinges, handle sizing, legs/hangers, own fixed or variable hardware, hardware list to cost structure (code checks and tests pass; not opened in the signed-in app).
+- [x] Hardware catalogue in categories with combined articles (sets), hardware list linked to articles with live price, hinge/connector tables by cabinet size, 3D workbench in the cabinet builder (move, resize, rotate, measure, cut, views, own panels, undo). Code checks and tests pass; not opened in the signed-in app.

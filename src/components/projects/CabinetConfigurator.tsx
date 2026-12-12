@@ -5,13 +5,15 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { Material } from "@/lib/library";
+import { ArticlePicker, HardwareLinks } from "@/components/library/HardwareLinks";
+import type { Article, SetPart } from "@/lib/planner/hardware";
 import type { Placed, Scene } from "@/lib/planner/model";
 import { resolveSlots } from "@/lib/planner/finishes";
 import { buildItem, itemConfig, itemMount } from "@/lib/planner/cabinet-item";
 import {
-  ACCESSORIES, APPLIANCES, BACKS, HANDLES, HANDLE_FITS, HANGERS, HINGES, HINGE_TYPES, JOINTS, LEGRABOX, LEGS, LIMITS, LOOKS, PRESETS, PRESET_GROUPS, QTY_MODES, ROLES, SHAPES, SHEENS, ZONES,
+  ACCESSORIES, APPLIANCES, BACKS, HINGE_GUIDE, JOINT_GUIDE, HANDLES, HANDLE_FITS, HANGERS, HINGES, HINGE_TYPES, JOINTS, LEGRABOX, LEGS, LIMITS, LOOKS, PRESETS, PRESET_GROUPS, QTY_MODES, ROLES, SHAPES, SHEENS, ZONES,
   cabinetJoints, cabinetName, checkDrawer, drawerSchema, hardwareList, jointPositions, layoutZones, nid, plinthOf, spread, zoneSchema,
-  type CabinetConfig, type Drawer, type HardwareLine, type Zone,
+  type CabinetConfig, type Drawer, type HardwareLine, type SizeRule, type Zone,
 } from "@/lib/planner/cabinet";
 
 let clipboard: CabinetConfig | null = null;
@@ -67,9 +69,29 @@ type Props = {
   onType: (key: string) => void;
   /** Editing a library cabinet: hides what only applies to a cabinet placed in a room. */
   library?: boolean;
-  /** Hardware catalogue for linking own fittings to a price. */
-  catalogue?: { id: string; name: string }[];
+  /** Hardware catalogue: every hardware-list line and own fitting takes its article and price from it. */
+  catalogue?: Article[];
+  /** Sub-articles of combined articles. */
+  sets?: SetPart[];
+  onCreateArticles?: (rows: HardwareLine[]) => void;
 };
+/** Editable "up to this size → this many" table; the last row also covers everything larger. */
+function Rules({ title, size, rules, custom, disabled, onChange }: { title: string; size: string; rules: SizeRule[]; custom: boolean; disabled: boolean; onChange: (rules: SizeRule[]) => void }) {
+  const rows = [...rules].sort((a, b) => a.upTo - b.upTo), set = (i: number, patch: Partial<SizeRule>) => onChange(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  const last = rows[rows.length - 1];
+  return <div className="space-y-1 rounded-md bg-muted/50 p-2">
+    <p className="text-[11px] font-medium">{title}</p>
+    {rows.map((r, i) => <div key={i} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_1.5rem] items-end gap-1">
+      <Num label={i === rows.length - 1 && rows.length > 1 ? "Daarboven (en tot)" : size} value={r.upTo} min={50} max={5000} disabled={disabled} onChange={(upTo) => set(i, { upTo })} />
+      <Num label="Aantal" value={r.count} min={1} max={12} disabled={disabled} onChange={(count) => set(i, { count: Math.round(count) })} />
+      <IconButton label="Rij verwijderen" disabled={disabled || rows.length <= 1} onClick={() => onChange(rows.filter((_, j) => j !== i))}><Trash2 className="size-3" /></IconButton>
+    </div>)}
+    <div className="flex gap-1">
+      <Button type="button" size="sm" variant="outline" className="h-7 flex-1 text-xs" disabled={disabled || rows.length >= 8} onClick={() => onChange([...rows, { upTo: Math.min(5000, (last?.upTo ?? 600) + 400), count: Math.min(12, (last?.count ?? 1) + 1) }])}><Plus />Rij</Button>
+      {custom && <Button type="button" size="sm" variant="ghost" className="h-7 text-xs" disabled={disabled} onClick={() => onChange([])}><RotateCcw />Standaard</Button>}
+    </div>
+  </div>;
+}
 const GROUPS: HardwareLine["group"][] = ["Verbindingen", "Scharnieren en kleppen", "Grepen", "Laden", "Korpus", "Interieur", "Eigen beslag"];
 export function HardwareTable({ lines }: { lines: HardwareLine[] }) {
   if (!lines.length) return <p className="text-[11px] text-muted-foreground">Nog geen beslag.</p>;
@@ -82,7 +104,7 @@ export function HardwareTable({ lines }: { lines: HardwareLine[] }) {
     </div>)}
   </div>)}</div>;
 }
-export function CabinetConfigurator({ item, scene, materials, selected, readonly, onChange, open, onOpen, onType, library = false, catalogue = [] }: Props) {
+export function CabinetConfigurator({ item, scene, materials, selected, readonly, onChange, open, onOpen, onType, library = false, catalogue = [], sets = [], onCreateArticles }: Props) {
   const [side, setSide] = useState<"out" | "in">("out"), [presetName, setPresetName] = useState("");
   const cfg = itemConfig(item), k = cfg.construction, mount = itemMount(item), built = buildItem(item, scene.models);
   const patchItem = (patch: Partial<Placed>) => onChange({ ...scene, items: scene.items.map((i) => (i.id === item.id ? { ...i, config: cfg, ...patch } : i)) });
@@ -242,7 +264,11 @@ export function CabinetConfigurator({ item, scene, materials, selected, readonly
           <Pick label="Aantal per deur" value={String(hw.hingeCount)} options={{ "0": "Variabel · volgt deurhoogte", ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8].map((n) => [String(n), `Vast · ${n}`])) }} disabled={readonly} onChange={(n) => hard({ hingeCount: Number(n) })} />
           <Num label="Afstand tot deurrand" value={hw.hingeEdge} min={40} max={300} disabled={readonly} onChange={(hingeEdge) => hard({ hingeEdge })} />
         </div>
-        <p className="text-[11px] text-muted-foreground">Variabel: 2 scharnieren tot 900 mm deurhoogte, 3 tot 1600, 4 tot 2000, 5 tot 2400, daarboven 6. Richtwaarde; controleer bij zware of brede deuren de gegevens van de leverancier.</p>
+        {hw.hingeCount === 0 && <>
+          <Rules title="Aantal scharnieren volgens de deurhoogte" size="Deurhoogte tot (mm)" rules={hw.hingeRules.length ? hw.hingeRules : HINGE_GUIDE} custom={hw.hingeRules.length > 0} disabled={readonly} onChange={(hingeRules) => hard({ hingeRules })} />
+          <Num label="Extra scharnier vanaf deurbreedte (0 = uit)" value={hw.hingeWide} max={2000} disabled={readonly} onChange={(hingeWide) => hard({ hingeWide })} />
+        </>}
+        <p className="text-[11px] text-muted-foreground">De tabel volgt de kastmaat: verander de hoogte en het aantal scharnieren past zich aan, ook in de prijs. Standaard is de gangbare richtwaarde; controleer bij zware of brede deuren de gegevens van de leverancier.</p>
         {mount === "wall" ? <Pick label="Ophanging" value={hw.hanger} options={HANGERS} disabled={readonly} onChange={(hanger) => hard({ hanger })} /> : <Pick label="Poten / sokkel" value={hw.legs} options={LEGS} disabled={readonly} onChange={(legs) => hard({ legs })} />}
       </Section>
       <Section title="11 · Verbindingen" count={points} open={library}>
@@ -253,6 +279,8 @@ export function CabinetConfigurator({ item, scene, materials, selected, readonly
           <Num label="Eerste vanaf rand" value={cfg.joinery.first} min={32} max={200} disabled={readonly} onChange={(v) => join({ first: v })} />
           <Num label="Grootste tussenafstand" value={cfg.joinery.pitch} min={32} max={800} disabled={readonly} onChange={(pitch) => join({ pitch })} />
         </div>
+        <Check label="Aantal per verbinding uit een eigen tabel (in plaats van de tussenafstand)" value={cfg.joinery.rules.length > 0} disabled={readonly} onChange={(on) => join({ rules: on ? JOINT_GUIDE : [] })} />
+        {cfg.joinery.rules.length > 0 && <Rules title="Aantal verbinders volgens de lengte van de verbinding" size="Lengte tot (mm)" rules={cfg.joinery.rules} custom disabled={readonly} onChange={(rules) => join({ rules: rules.length ? rules : JOINT_GUIDE })} />}
         <p className="text-[11px] text-muted-foreground">{joints.length} verbindingslijnen, {points} posities. Het aantal volgt de kastdiepte: een diepere kast krijgt vanzelf meer verbindingen.</p>
         {joints.map((jt) => <div key={jt.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 text-[11px]"><span className="min-w-0 truncate">{jt.name}</span><span className="font-mono text-muted-foreground">{jointPositions(jt, cfg).length} × {JOINTS[jt.kind].split(" (")[0]}</span></div>)}
       </Section>
@@ -262,9 +290,7 @@ export function CabinetConfigurator({ item, scene, materials, selected, readonly
             <Input aria-label="Naam beslag" className="h-8 px-2 text-xs" key={e.name} defaultValue={e.name} disabled={readonly} onBlur={(ev) => { if (ev.target.value !== e.name) extra(e.id, { name: ev.target.value.slice(0, 80) }); }} onKeyDown={(ev) => ev.stopPropagation()} />
             <IconButton label="Beslag verwijderen" disabled={readonly} onClick={() => hard({ extra: hw.extra.filter((o) => o.id !== e.id) })}><Trash2 className="size-3" /></IconButton>
           </div>
-          {catalogue.length > 0 && <select aria-label="Artikel uit beslagcatalogus" className="h-8 w-full rounded-md border border-input bg-background px-1.5 text-xs" value={e.hardwareId ?? ""} disabled={readonly} onChange={(ev) => { const found = catalogue.find((c) => c.id === ev.target.value); extra(e.id, { hardwareId: found?.id ?? null, ...(found && (e.name === "Beslag" || !e.name) ? { name: found.name.slice(0, 80) } : {}) }); }}>
-            <option value="">Geen catalogusartikel</option>{catalogue.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-          </select>}
+          {catalogue.length > 0 && <ArticlePicker articles={catalogue} sets={sets} value={e.hardwareId} disabled={readonly} onPick={(pick) => { const found = catalogue.find((c) => c.id === pick); extra(e.id, { hardwareId: found?.id ?? null, ...(found && (e.name === "Beslag" || !e.name) ? { name: found.name.slice(0, 80) } : {}) }); }} />}
           <div className="grid grid-cols-[minmax(0,1.6fr)_1fr] gap-2">
             <Pick label="Aantal" value={e.mode} options={QTY_MODES} disabled={readonly} onChange={(mode) => extra(e.id, { mode })} />
             <Num label={e.mode === "fixed" ? "Stuks" : "Factor"} value={e.qty} max={500} step={0.5} disabled={readonly} onChange={(qty) => extra(e.id, { qty })} />
@@ -273,7 +299,10 @@ export function CabinetConfigurator({ item, scene, materials, selected, readonly
         <Button size="sm" variant="outline" className="h-7 w-full text-xs" disabled={readonly || hw.extra.length >= 30} onClick={() => hard({ extra: [...hw.extra, { id: nid(), name: "Beslag", hardwareId: null, mode: "fixed", qty: 1 }] })}><Plus />Beslag toevoegen</Button>
         <p className="text-[11px] text-muted-foreground">Vast = altijd hetzelfde aantal. Variabel = het aantal volgt deuren, laden, legplanken, scharnieren of de kastmaat.</p>
       </Section>
-      <Section title="Beslaglijst" count={list.length} open={library}><HardwareTable lines={list} /></Section>
+      <Section title={catalogue.length ? "Beslaglijst en prijs" : "Beslaglijst"} count={list.length} open={library}>
+        {catalogue.length ? <HardwareLinks lines={list} chosen={hw.articles} articles={catalogue} sets={sets} readonly={readonly} {...(onCreateArticles ? { onCreateMissing: onCreateArticles } : {})}
+          onLink={(key, pick) => { const { [key]: _, ...rest } = hw.articles; void _; hard({ articles: pick ? { ...rest, [key]: pick } : rest }); }} /> : <HardwareTable lines={list} />}
+      </Section>
     </> : <>
       <Section title="7 · Legplanken en tussenschotten" count={cfg.interior.shelves.length + cfg.interior.dividers.length} open>
         <p className="text-[11px] text-muted-foreground">Hoogte gemeten vanaf de kastbodem · vrije hoogte {Math.round(clearHeight)} mm.</p>

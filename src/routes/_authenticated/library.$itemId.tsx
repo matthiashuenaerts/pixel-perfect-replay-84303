@@ -1,7 +1,7 @@
 import { pageMeta } from "@/lib/seo";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Decimal from "decimal.js";
 import { ArrowLeft, Copy, DoorClosed, DoorOpen, ListPlus, Plus, Trash2, TriangleAlert, Upload } from "lucide-react";
 import { toast } from "sonner";
@@ -19,15 +19,17 @@ import { supabase } from "@/integrations/supabase/client";
 import { calculateItemCost, clampDimension, FORMULA_VAR_NAMES, FORMULA_VARS, pickMarkup, type Component } from "@/lib/engine/cost";
 import { FUNCTIONS, validate } from "@/lib/engine/formula";
 import {
-  buildPriceBook, categoriesQuery, collectionsQuery, componentsQuery, hardwareQuery, itemsQuery, laborQuery, marginsQuery, materialsQuery,
+  buildPriceBook, categoriesQuery, collectionsQuery, componentsQuery, hardwarePartsQuery, hardwareQuery, itemsQuery, laborQuery, marginsQuery, materialsQuery,
   SLOT_KINDS, validateImageReference, uploadLibraryFile, useSignedUrl, type ComponentRow, type Item,
 } from "@/lib/library";
 import { useActiveOrg } from "@/lib/org";
 import { CabinetConfigurator } from "@/components/projects/CabinetConfigurator";
+import { CabinetStudio } from "@/components/library/CabinetStudio";
+import { lineCategory, linkLines } from "@/lib/planner/hardware";
 import { PRESETS, buildCabinet, countComponents, deriveConfig, hardwareList, presetConfig, type CabinetConfig, type Mount, type Role } from "@/lib/planner/cabinet";
 import { libraryConfig, newScene, placeItem, rectangleRoom, snapshotItem, type Scene } from "@/lib/planner/model";
 
-const CabinetPreview = lazy(() => import("@/components/library/CabinetPreview"));
+
 const PREVIEW_ID = "00000000-0000-4000-8000-000000000001";
 const SIZES: Record<Mount, { h: number; d: number }> = { floor: { h: 870, d: 580 }, tall: { h: 2200, d: 580 }, wall: { h: 720, d: 350 } };
 
@@ -51,6 +53,7 @@ function ItemPage() {
   const cols = useQuery({ ...collectionsQuery(orgId), enabled: !!org });
   const mats = useQuery({ ...materialsQuery(orgId), enabled: !!org });
   const hw = useQuery({ ...hardwareQuery(orgId), enabled: !!org });
+  const sets = useQuery({ ...hardwarePartsQuery(orgId), enabled: !!org });
   const lab = useQuery({ ...laborQuery(orgId), enabled: !!org });
   const margins = useQuery({ ...marginsQuery(orgId), enabled: !!org });
   const comps = useQuery({ ...componentsQuery([itemId], orgId), enabled: !!org });
@@ -66,7 +69,7 @@ function ItemPage() {
   useEffect(() => { if (item) { setF(item); setSample({ w: item.width_mm, h: item.height_mm, d: item.depth_mm }); } }, [item]);
   useEffect(() => { if (comps.data) { setRows(comps.data); setRemoved([]); } }, [comps.data]);
   const image = useSignedUrl(f?.image_path);
-  const [open, setOpen] = useState<string[]>([]), [xray, setXray] = useState(false), [explode, setExplode] = useState(0), [detail, setDetail] = useState(true), [hover, setHover] = useState<string | null>(null);
+  const [open, setOpen] = useState<string[]>([]), [detail, setDetail] = useState(true);
   const base = useMemo(() => newScene(rectangleRoom()), []);
   const isCabinet = !!f && (f.mount === "floor" || f.mount === "wall" || f.mount === "tall");
   const mount: Mount = f?.mount === "wall" ? "wall" : f?.mount === "tall" ? "tall" : "floor";
@@ -81,11 +84,11 @@ function ItemPage() {
       dim: { ...sample, doors: f.door_count, drawers: f.drawer_count, shelves: f.shelf_count },
       components: rows as Component[],
       slots,
-      prices: buildPriceBook(mats.data, hw.data ?? [], lab.data ?? []),
+      prices: buildPriceBook(mats.data, hw.data ?? [], lab.data ?? [], sets.data ?? []),
       markupPct: pickMarkup(margins.data ?? [], f.id, f.category_id),
       rounding: org?.rounding_mode === "per_total" ? "per_total" : "per_line",
     });
-  }, [f, rows, sample, mats.data, hw.data, lab.data, margins.data, org?.rounding_mode, slots]);
+  }, [f, rows, sample, mats.data, hw.data, sets.data, lab.data, margins.data, org?.rounding_mode, slots]);
 
   if (!org) return null;
   if (items.isSuccess && !item) return <p className="text-muted-foreground">This item doesn't exist or isn't available. <Link to="/library" className="underline">Back to library</Link></p>;
@@ -171,19 +174,28 @@ function ItemPage() {
   }
   const moverIds = built?.movers.map((m) => m.id) ?? [];
   const lines = config ? hardwareList(config, sample, mount) : [];
+  /** Copies the hardware list into the cost structure, each line with its article from the hardware list. */
   function hardwareToCosts() {
-    let added = 0, updated = 0;
+    const linked = linkLines(lines, config?.hardware.articles ?? {}, hw.data ?? [], sets.data ?? []).filter((r) => !r.included);
     setRows((rs) => {
       const next = [...rs];
-      for (const l of lines) {
+      for (const { line: l, article } of linked) {
         const at = next.findIndex((r) => r.kind === "hardware" && r.label === l.name), found = at >= 0 ? next[at] : undefined;
-        if (found) { if (found.quantity_formula !== l.formula) { next[at] = { ...found, quantity_formula: l.formula }; updated++; } }
-        else { next.push({ id: crypto.randomUUID(), item_id: itemId, organization_id: orgId, kind: "hardware", label: l.name, material_slot: null, material_id: null, hardware_id: l.hardwareId ?? null, labor_operation_id: null, quantity_formula: l.formula, unit_cost: null, sort: next.length, _new: true }); added++; }
+        if (found) next[at] = { ...found, quantity_formula: l.formula, hardware_id: article?.id ?? found.hardware_id };
+        else next.push({ id: crypto.randomUUID(), item_id: itemId, organization_id: orgId, kind: "hardware", label: l.name, material_slot: null, material_id: null, hardware_id: article?.id ?? null, labor_operation_id: null, quantity_formula: l.formula, unit_cost: null, sort: next.length, _new: true });
       }
       return next;
     });
-    toast.success(`Beslaglijst overgenomen: ${lines.length} regels. Koppel per regel een artikel of prijs en bewaar.`);
-    void added; void updated;
+    const open = linked.filter((r) => !r.article).length;
+    toast.success(`Beslaglijst overgenomen: ${linked.length} regels${open ? `, ${open} nog zonder artikel` : ", alle met een artikel uit de beslaglijst"}. Bewaar om te behouden.`);
+  }
+  /** Adds an article (price 0) to the own hardware list for every line that has none yet. */
+  async function createArticles(missing: typeof lines) {
+    if (!missing.length) return;
+    const { error } = await supabase.from("hardware").insert(missing.map((l) => ({ organization_id: orgId, name: l.name.slice(0, 200), category: lineCategory(l), unit_price: 0, unit: l.unit === "m" ? "m" : "piece" })));
+    if (error) { toast.error(error.message); return; }
+    await qc.invalidateQueries({ queryKey: ["lib", "hardware"] });
+    toast.success(`${missing.length} artikelen toegevoegd aan de beslaglijst met prijs € 0. Vul de prijzen in onder Hardware.`);
   }
 
   return (
@@ -205,28 +217,11 @@ function ItemPage() {
             {costs && editable && <Button type="button" size="sm" variant="outline" onClick={hardwareToCosts}><ListPlus /> Beslaglijst naar kostprijs</Button>}
           </CardHeader>
           <CardContent className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_400px]">
-            <div className="min-w-0 space-y-3">
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="flex rounded-md bg-muted p-1" role="group" aria-label="Weergave">
-                  {([[false, "Massief"], [true, "Doorzicht"]] as const).map(([v, text]) => <button key={text} type="button" aria-pressed={xray === v} className={`rounded px-2.5 py-1 text-xs font-medium ${xray === v ? "bg-background shadow-xs" : "text-muted-foreground"}`} onClick={() => setXray(v)}>{text}</button>)}
-                </div>
-                <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={detail} onChange={(e) => setDetail(e.target.checked)} />Verbindingen en poten tonen</label>
-                <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => setOpen(moverIds.map((m) => `${PREVIEW_ID}:${m}`))}><DoorOpen /> Alles open</Button>
-                <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => setOpen([])}><DoorClosed /> Alles dicht</Button>
-                <label className="flex min-w-40 flex-1 items-center gap-2 text-xs">Uit elkaar<Slider aria-label="Onderdelen uit elkaar" min={0} max={1} step={0.05} value={[explode]} onValueChange={([v]) => setExplode(v ?? 0)} /></label>
-              </div>
-              <div className="relative h-[420px] overflow-hidden rounded-md border border-border lg:h-[560px]">
-                <Suspense fallback={<p className="p-4 text-sm text-muted-foreground">3D-weergave laden…</p>}>
-                  <CabinetPreview built={built} dims={sample} colors={colors} xray={xray} explode={explode} onHover={setHover}
-                    open={open.map((k) => k.slice(PREVIEW_ID.length + 1))} onToggle={(m) => { const key = `${PREVIEW_ID}:${m}`; setOpen((o) => (o.includes(key) ? o.filter((x) => x !== key) : [...o, key])); }} />
-                </Suspense>
-                <p className="pointer-events-none absolute left-2 top-2 rounded bg-background/85 px-2 py-1 text-xs">{hover ?? `${sample.w} × ${sample.h} × ${sample.d} mm · klik op een deur of lade om ze te openen`}</p>
-                {xray && <p className="pointer-events-none absolute bottom-2 left-2 flex flex-wrap gap-3 rounded bg-background/85 px-2 py-1 text-[11px]"><span><i className="mr-1 inline-block size-2 rounded-full" style={{ background: "#e07b1a" }} />hout (deuvel, lamello, domino)</span><span><i className="mr-1 inline-block size-2 rounded-full" style={{ background: "#2563eb" }} />metaal (excenter, schroef, scharnier)</span><span><i className="mr-1 inline-block size-2 rounded-full" style={{ background: "#7c3aed" }} />kunststof (Clamex, poten)</span></p>}
-              </div>
-              {built.warnings.length > 0 && <div className="rounded-md border border-destructive/40 p-2">{built.warnings.map((n) => <p key={n} className="flex gap-1 text-xs text-destructive"><TriangleAlert className="mt-0.5 size-3 shrink-0" />{n}</p>)}</div>}
-            </div>
-            <div className="min-w-0 lg:max-h-[640px] lg:overflow-y-auto lg:pr-1">
-              <CabinetConfigurator library item={placed} scene={scene} materials={mats.data ?? []} selected={[PREVIEW_ID]} readonly={!editable} onChange={fromScene} open={open} onOpen={setOpen} onType={replaceType} catalogue={(hw.data ?? []).map((x) => ({ id: x.id, name: x.name }))} />
+            <CabinetStudio config={config} dims={sample} mount={mount} built={built} colors={colors} editable={editable} detail={detail} onDetail={setDetail} onConfig={(next) => applyConfig(next)}
+              open={open.map((k) => k.slice(PREVIEW_ID.length + 1))} onOpenAll={(on) => setOpen(on ? moverIds.map((m) => `${PREVIEW_ID}:${m}`) : [])}
+              onToggle={(m) => { const key = `${PREVIEW_ID}:${m}`; setOpen((o) => (o.includes(key) ? o.filter((x) => x !== key) : [...o, key])); }} />
+            <div className="min-w-0 lg:max-h-[1100px] lg:overflow-y-auto lg:pr-1">
+              <CabinetConfigurator library item={placed} scene={scene} materials={mats.data ?? []} selected={[PREVIEW_ID]} readonly={!editable} onChange={fromScene} open={open} onOpen={setOpen} onType={replaceType} catalogue={costs ? hw.data ?? [] : []} sets={sets.data ?? []} {...(editable ? { onCreateArticles: createArticles } : {})} />
             </div>
           </CardContent>
         </Card>

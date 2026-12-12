@@ -10,7 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { calculateItemCost, pickMarkup, type Component, type PriceBook } from "@/lib/engine/cost";
-import { buildPriceBook, componentsQuery, hardwareQuery, itemsQuery, laborQuery, marginsQuery, materialsQuery } from "@/lib/library";
+import { buildPriceBook, componentsQuery, hardwarePartsQuery, hardwareQuery, itemsQuery, laborQuery, marginsQuery, materialsQuery } from "@/lib/library";
 import { useActiveOrg } from "@/lib/org";
 
 export const Route = createFileRoute("/_authenticated/simulator")({
@@ -25,6 +25,7 @@ function Simulator() {
   const items = useQuery({ ...itemsQuery(orgId), enabled: en });
   const mats = useQuery({ ...materialsQuery(orgId), enabled: en });
   const hw = useQuery({ ...hardwareQuery(orgId), enabled: en });
+  const sets = useQuery({ ...hardwarePartsQuery(orgId), enabled: en });
   const lab = useQuery({ ...laborQuery(orgId), enabled: en });
   const margins = useQuery({ ...marginsQuery(orgId), enabled: en });
   const comps = useQuery({ ...componentsQuery("all", orgId), enabled: en });
@@ -34,7 +35,7 @@ function Simulator() {
 
   const rows = useMemo(() => {
     if (!items.data || !mats.data || !comps.data) return [];
-    const base = buildPriceBook(mats.data, hw.data ?? [], lab.data ?? []);
+    const base = buildPriceBook(mats.data, hw.data ?? [], lab.data ?? [], sets.data ?? []);
     const pctN = new Decimal(Number(change.replace(",", ".")) || 0).div(100).plus(1);
     const changed: PriceBook = structuredClone(base);
     const hit = (kind: string, id: string) => target === `kind:${kind}` || target === `mat:${id}` || (target === "labor" && kind === "labor") || (target === "hardware" && kind === "hardware");
@@ -55,7 +56,7 @@ function Simulator() {
       const marginAfter = salesAfter.isZero() ? new Decimal(0) : salesAfter.minus(after.cost).div(salesAfter).times(100);
       return { i, before, after, salesAfter, marginBefore, marginAfter };
     }).filter((r) => !r.before.cost.eq(r.after.cost));
-  }, [items.data, mats.data, hw.data, lab.data, comps.data, margins.data, target, change, keepPrice, org?.rounding_mode]);
+  }, [items.data, mats.data, hw.data, sets.data, lab.data, comps.data, margins.data, target, change, keepPrice, org?.rounding_mode]);
 
   if (!org) return null;
   if (!can("costs.view")) return <><PageHeader title="Cost simulation" /><p className="text-muted-foreground">Costs are hidden for your role.</p></>;

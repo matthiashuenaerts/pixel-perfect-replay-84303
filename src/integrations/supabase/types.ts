@@ -193,6 +193,62 @@ export type Database = {
           },
         ]
       }
+      hardware_parts: {
+        Row: {
+          created_at: string
+          hardware_id: string
+          id: string
+          organization_id: string | null
+          part_id: string
+          quantity: number
+          sort: number
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          hardware_id: string
+          id?: string
+          organization_id?: string | null
+          part_id: string
+          quantity?: number
+          sort?: number
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          hardware_id?: string
+          id?: string
+          organization_id?: string | null
+          part_id?: string
+          quantity?: number
+          sort?: number
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "hardware_parts_hardware_id_fkey"
+            columns: ["hardware_id"]
+            isOneToOne: false
+            referencedRelation: "hardware"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "hardware_parts_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "hardware_parts_part_id_fkey"
+            columns: ["part_id"]
+            isOneToOne: false
+            referencedRelation: "hardware"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       invitations: {
         Row: {
           accepted_at: string | null

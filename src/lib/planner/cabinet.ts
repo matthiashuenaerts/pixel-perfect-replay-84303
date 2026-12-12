@@ -114,6 +114,24 @@ export const HANDLE_FITS = { auto: "Variabel · volgt de frontmaat", fixed: "Vas
 export const QTY_MODES = { fixed: "Vast aantal", door: "Per deur", drawer: "Per lade", front: "Per front", shelf: "Per legplank", hinge: "Per scharnier", width: "Per meter breedte", height: "Per meter hoogte" } as const;
 
 const id = z.string().min(1).max(40);
+/** "Up to this size (mm) → this many". The last row also covers everything larger. */
+const sizeRule = z.object({ upTo: z.number().min(50).max(5000), count: z.number().int().min(1).max(12) });
+export type SizeRule = z.infer<typeof sizeRule>;
+export const HINGE_GUIDE: SizeRule[] = [{ upTo: 900, count: 2 }, { upTo: 1600, count: 3 }, { upTo: 2000, count: 4 }, { upTo: 2400, count: 5 }, { upTo: 5000, count: 6 }];
+export const JOINT_GUIDE: SizeRule[] = [{ upTo: 300, count: 2 }, { upTo: 450, count: 3 }, { upTo: 600, count: 4 }, { upTo: 5000, count: 5 }];
+const ordered = (rules: SizeRule[]) => [...rules].sort((a, b) => a.upTo - b.upTo);
+/** Count for a size: the first row the size fits in, otherwise the last row. */
+export function ruleCount(rules: SizeRule[], value: number): number {
+  const rows = ordered(rules);
+  return (rows.find((r) => value <= r.upTo) ?? rows[rows.length - 1])?.count ?? 0;
+}
+/** The same table as a price formula over `expr` (a size in mm). */
+export function ruleFormula(rules: SizeRule[], expr: string): string {
+  const rows = ordered(rules); let out = String(rows[rows.length - 1]?.count ?? 0);
+  for (let i = rows.length - 2; i >= 0; i--) out = `IF(${expr} <= ${rows[i]!.upTo}, ${rows[i]!.count}, ${out})`;
+  return out;
+}
+export const OWN_ROLES = { interior: "Korpusplaat", carcass: "Zichtzijde korpus", shelf: "Legplank", front: "Front", back: "Achterwandplaat", plinth: "Plint", metal: "Metaal", glass: "Glas" } as const;
 export const doorSchema = z.object({ id, hinge: z.enum(keys(HINGES)).default("left"), look: z.enum(keys(LOOKS)).default("panel"), share: z.number().min(0.1).max(10).default(1), angle: z.number().min(30).max(170).default(110) });
 export const zoneSchema = z.object({
   id, kind: z.enum(keys(ZONES)).default("doors"),
@@ -158,6 +176,12 @@ export const cabinetConfigSchema = z.object({
     hinge: z.enum(keys(HINGE_TYPES)).default("clip110"),
     /** Hinges per door; 0 follows the door height. */
     hingeCount: z.number().int().min(0).max(8).default(0), hingeEdge: z.number().min(40).max(300).default(90),
+    /** Hinges by door height when the count is variable; empty uses the usual guide. */
+    hingeRules: z.array(sizeRule).max(8).default([]),
+    /** Doors at least this wide get one extra hinge; 0 switches it off. */
+    hingeWide: z.number().min(0).max(2000).default(0),
+    /** Hardware-list line → article from the hardware catalogue. */
+    articles: z.record(z.string().max(200), z.string().uuid()).default({}),
     legs: z.enum(keys(LEGS)).default("adjustable"), hanger: z.enum(keys(HANGERS)).default("hidden"),
     /** Own fittings: a fixed number, or a number that follows doors, drawers, shelves, hinges or size. */
     extra: z.array(z.object({ id, name: z.string().max(80).default("Beslag"), hardwareId: z.string().uuid().nullable().default(null), mode: z.enum(keys(QTY_MODES)).default("fixed"), qty: z.number().min(0).max(500).default(1) })).max(30).default([]),
@@ -166,6 +190,8 @@ export const cabinetConfigSchema = z.object({
     carcass: z.enum(keys(JOINTS)).default("dowel_cam"), shelves: z.enum(keys(JOINTS)).default("dowel"), back: z.enum(keys(BACKS)).default("groove"),
     /** Distance of the first connection from the panel edge and the largest spacing between connections (mm). */
     first: z.number().min(32).max(200).default(50), pitch: z.number().min(32).max(800).default(160),
+    /** Connections per joint by its length; empty spaces them by `pitch`. */
+    rules: z.array(sizeRule).max(8).default([]),
   }).prefault({}),
   finish: z.object({ sheen: z.enum(keys(SHEENS)).default("material"), grain: z.enum(["vertical", "horizontal"]).default("vertical"), edge: z.string().max(20).default("") }).prefault({}),
   /** Colour per component (see ROLES) that replaces the linked material. */
@@ -177,7 +203,14 @@ export const cabinetConfigSchema = z.object({
     ry: z.number().finite().optional(),
     color: z.string().max(20).optional(),
     attachment: z.object({ parentPartId: z.string().min(1).max(100), offset: z.tuple([z.number().finite(), z.number().finite(), z.number().finite()]) }).optional(),
+    hidden: z.boolean().optional(),
   })).default({}),
+  /** Own loose parts (extra panels, rails, fillers), in cabinet-local millimetres; drawn with id "own-<id>". */
+  extraParts: z.array(z.object({
+    id, name: z.string().max(60).default("Paneel"), role: z.enum(keys(OWN_ROLES)).default("interior"),
+    size: z.tuple([z.number().positive().max(4000), z.number().positive().max(4000), z.number().positive().max(4000)]),
+    pos: z.tuple([z.number().finite(), z.number().finite(), z.number().finite()]), ry: z.number().finite().default(0),
+  })).max(40).default([]),
 });
 export type CabinetConfig = z.infer<typeof cabinetConfigSchema>;
 export type Zone = z.infer<typeof zoneSchema>;
@@ -480,6 +513,8 @@ export function buildCabinet(c: CabinetConfig, dims: Dims, o: BuildOptions): Bui
   const L = c.shape === "L" || c.shape === "diagonal", leg = L ? Math.min(cornerLeg(c, dims, o.mount), w - 100, d - 100) : 0;
   const finish = (result: Built): Built => {
     if (o.detail) result.parts.push(...connectorParts(c, dims, o.mount));
+    for (const e of c.extraParts) result.parts.push(box(`own-${e.id}`, e.name, e.role, e.size as V3, e.pos as V3, e.ry ? { ry: e.ry } : {}));
+    const shown = (p: Part) => !c.partOverrides[p.id]?.hidden;
     const part = (p: Part): Part => {
       const override = c.partOverrides[p.id];
       return override ? { ...p, ...(override.pos ? { pos: override.pos as V3 } : {}), ...(override.size ? { size: override.size as V3 } : {}), ...(override.ry !== undefined ? { ry: override.ry } : {}), ...(override.color ? { color: override.color } : {}) } : p;
@@ -497,8 +532,8 @@ export function buildCabinet(c: CabinetConfig, dims: Dims, o: BuildOptions): Bui
       const next = parent && attachment ? { ...current, pos: [parent.pos[0] + attachment.offset[0], parent.pos[1] + attachment.offset[1], parent.pos[2] + attachment.offset[2]] as V3 } : current;
       visiting.delete(id); resolved.set(id, next); return next;
     };
-    const mover = (m: Mover): Mover => ({ ...m, parts: m.parts.map((p) => resolve(p.id)), children: m.children.map(mover) });
-    return { ...result, parts: result.parts.map((p) => resolve(p.id)), movers: result.movers.map(mover) };
+    const mover = (m: Mover): Mover => ({ ...m, parts: m.parts.filter(shown).map((p) => resolve(p.id)), children: m.children.map(mover) });
+    return { ...result, parts: result.parts.filter(shown).map((p) => resolve(p.id)), movers: result.movers.map(mover) };
   };
 
   /* carcass */
@@ -627,9 +662,9 @@ export function buildCabinet(c: CabinetConfig, dims: Dims, o: BuildOptions): Bui
       const fw = ((r.x1 - r.x0 + g) * dr.share) / total - g, fr: Rect = { ...r, x0: x, x1: x + fw }; x += fw + g;
       const id2 = `door-${dr.id}`, name = `Deur ${zi + 1}${zone.doors.length > 1 ? String.fromCharCode(97 + di) : ""}`, cx = (fr.x0 + fr.x1) / 2, hs = doorHandle(dr.hinge, fr);
       const leaf = (rr: Rect, idp: string, withHandle: boolean) => [...frontParts(idp, name, rr, d, ft, dr.look, shaker), ...(withHandle ? handleParts(`${idp}-h`, rr, d + ft, hs) : [])];
-      const hn = hingeCount(fr.y1 - fr.y0, c.hardware.hingeCount), he = Math.min(c.hardware.hingeEdge, (fr.y1 - fr.y0) / 3);
+      const hn = doorHinges(c, fr.y1 - fr.y0, fw), he = Math.min(c.hardware.hingeEdge, (fr.y1 - fr.y0) / 3);
       const cups = (px: number): Part[] => Array.from({ length: hn }, (_, i) => box(`${id2}-hinge${i}`, HINGE_TYPES[c.hardware.hinge], "metal", [45, 50, 12], [px, fr.y0 + he + ((fr.y1 - fr.y0 - 2 * he) * i) / Math.max(1, hn - 1), d - 7]));
-      if (sideHinged(dr.hinge) && c.hardware.hingeCount > 0 && c.hardware.hingeCount < hingeCount(fr.y1 - fr.y0)) warnings.push(`${name}: ${c.hardware.hingeCount} scharnieren is minder dan de richtwaarde van ${hingeCount(fr.y1 - fr.y0)} voor ${Math.round(fr.y1 - fr.y0)} mm deurhoogte.`);
+      if (sideHinged(dr.hinge) && c.hardware.hingeCount > 0 && c.hardware.hingeCount < hingeCount(fr.y1 - fr.y0, 0, c.hardware.hingeRules, fw, c.hardware.hingeWide)) warnings.push(`${name}: ${c.hardware.hingeCount} scharnieren is minder dan de richtwaarde van ${hingeCount(fr.y1 - fr.y0, 0, c.hardware.hingeRules, fw, c.hardware.hingeWide)} voor ${Math.round(fr.y1 - fr.y0)} mm deurhoogte.`);
       const a = Math.min(dr.angle, 170);
       let m: Mover;
       if (dr.hinge === "left" || dr.hinge === "pocket_left") m = { id: id2, name, kind: "door", soft, motion: { type: "hinge", pivot: [fr.x0, mid, d], axis: "y", angle: -(dr.hinge === "left" ? a : 90) }, parts: [...leaf(fr, id2, true), ...cups(fr.x0 + 30)], children: [] };
@@ -667,7 +702,10 @@ export function spaced(length: number, first: number, pitch: number): number[] {
   return Array.from({ length: n }, (_, i) => first + (span * i) / (n - 1));
 }
 /** Hinges for a door: a fixed number, or the usual guide by door height (2 up to 900 mm, then 3, 4, 5, 6). */
-export const hingeCount = (doorHeight: number, fixed = 0) => (fixed > 0 ? fixed : doorHeight <= 900 ? 2 : doorHeight <= 1600 ? 3 : doorHeight <= 2000 ? 4 : doorHeight <= 2400 ? 5 : 6);
+export const hingeCount = (doorHeight: number, fixed = 0, rules: SizeRule[] = [], doorWidth = 0, wideFrom = 0) =>
+  fixed > 0 ? fixed : ruleCount(rules.length ? rules : HINGE_GUIDE, doorHeight) + (wideFrom > 0 && doorWidth >= wideFrom ? 1 : 0);
+/** Hinges for one door of this cabinet: the fixed number, or its own table by door height (plus one for a wide door). */
+export const doorHinges = (c: CabinetConfig, doorHeight: number, doorWidth = 0) => hingeCount(doorHeight, c.hardware.hingeCount, c.hardware.hingeRules, doorWidth, c.hardware.hingeWide);
 const sideHinged = (hinge: Hinge) => hinge === "left" || hinge === "right" || hinge.startsWith("bifold") || hinge.startsWith("pocket");
 
 /** One panel-to-panel connection line. `at` is the meeting plane, `dir` points into the panel that is drilled in its edge. */
@@ -692,7 +730,14 @@ export function cabinetJoints(c: CabinetConfig, dims: Dims, mount: Mount): Joint
   }
   return out;
 }
-export const jointPositions = (jt: Joint, c: CabinetConfig) => spaced(jt.z1 - jt.z0, jt.short ? 25 : Math.min(c.joinery.first, (jt.z1 - jt.z0) / 3), jt.short ? 1000 : c.joinery.pitch).map((z) => jt.z0 + z);
+export function jointPositions(jt: Joint, c: CabinetConfig): number[] {
+  const len = jt.z1 - jt.z0, first = Math.min(c.joinery.first, len / 3);
+  if (!jt.short && c.joinery.rules.length) {
+    const n = ruleCount(c.joinery.rules, len);
+    return n <= 1 ? [jt.z0 + len / 2] : Array.from({ length: n }, (_, i) => jt.z0 + first + ((len - 2 * first) * i) / (n - 1));
+  }
+  return spaced(len, jt.short ? 25 : first, jt.short ? 1000 : c.joinery.pitch).map((z) => jt.z0 + z);
+}
 
 function connectorAt(idp: string, jt: Joint, z: number): Part[] {
   const P = (u: number, dz = 0): V3 => (jt.axis === "x" ? [jt.at + jt.dir * u, jt.mid, z + dz] : [jt.mid, jt.at + jt.dir * u, z + dz]);
@@ -725,6 +770,7 @@ export function connectorParts(c: CabinetConfig, dims: Dims, mount: Mount): Part
   return out;
 }
 
+const ruleText = (rules: SizeRule[]) => ordered(rules).map((r, i, all) => (i === all.length - 1 && all.length > 1 ? `daarboven ${r.count}` : `${r.count} tot ${r.upTo} mm`)).join(", ");
 export type HardwareLine = { key: string; group: "Verbindingen" | "Scharnieren en kleppen" | "Grepen" | "Laden" | "Korpus" | "Interieur" | "Eigen beslag"; name: string; qty: number; unit: "st" | "m"; /** Follows the cabinet's size or contents. */ variable: boolean; rule: string; /** Quantity formula for the price calculation (variables w, h, d, doors, drawers, shelves). */ formula: string; hardwareId?: string | null };
 /** Every connection and fitting the configuration needs at these dimensions. */
 export function hardwareList(c: CabinetConfig, dims: Dims, mount: Mount, handle: "bar" | "knob" | "none" = "bar"): HardwareLine[] {
@@ -733,12 +779,12 @@ export function hardwareList(c: CabinetConfig, dims: Dims, mount: Mount, handle:
   const round = (n: number) => Math.round(n * 1000) / 1000;
 
   const joints = cabinetJoints(c, dims, mount), off = (k.backPanel ? k.back : 0) + 2 * c.joinery.first;
-  const tally = new Map<string, { full: number; fixed: number; qty: number }>();
+  const tally = new Map<string, { full: number; fixed: number; qty: number }>(), byRule = c.joinery.rules.length > 0;
   for (const jt of joints) {
     const n = jointPositions(jt, c).length;
     for (const name of JOINT_ITEMS[jt.kind]) { const t = tally.get(name) ?? { full: 0, fixed: 0, qty: 0 }; t.qty += n; if (jt.short) t.fixed += n; else t.full++; tally.set(name, t); }
   }
-  for (const [name, t] of tally) add({ key: `joint:${name}`, group: "Verbindingen", name, qty: t.qty, unit: "st", variable: t.full > 0, rule: `hoogstens ${c.joinery.pitch} mm uit elkaar, ${c.joinery.first} mm van de rand`, formula: [t.full ? `${t.full} * MAX(2, CEIL((d - ${round(off)}) / ${c.joinery.pitch}) + 1)` : "", t.fixed ? String(t.fixed) : ""].filter(Boolean).join(" + ") });
+  for (const [name, t] of tally) add({ key: `joint:${name}`, group: "Verbindingen", name, qty: t.qty, unit: "st", variable: t.full > 0, rule: byRule ? `volgens tabel: ${ruleText(c.joinery.rules)}` : `hoogstens ${c.joinery.pitch} mm uit elkaar, ${c.joinery.first} mm van de rand`, formula: [t.full ? `${t.full} * ${byRule ? `(${ruleFormula(c.joinery.rules, `d - ${k.backPanel ? k.back : 0}`)})` : `MAX(2, CEIL((d - ${round(off)}) / ${c.joinery.pitch}) + 1)`}` : "", t.fixed ? String(t.fixed) : ""].filter(Boolean).join(" + ") });
   if (k.backPanel && c.joinery.back !== "groove") {
     const step = c.joinery.back === "nailed" ? 150 : 200, n = Math.ceil((2 * (w + h)) / step);
     add({ key: "back", group: "Verbindingen", name: c.joinery.back === "nailed" ? "Nagels of nieten achterwand" : "Schroef 3,5 × 16 mm achterwand", qty: n, unit: "st", variable: true, rule: `elke ${step} mm rondom`, formula: `CEIL(2 * (w + h) / ${step})` });
@@ -747,15 +793,25 @@ export function hardwareList(c: CabinetConfig, dims: Dims, mount: Mount, handle:
   const pl = plinthOf(c, mount), zones = layoutZones(c.zones, h, pl), handleKind = hw.pushToOpen ? "none" : hw.handle === "model" ? handle : hw.handle;
   let doors = 0, fronts = 0, hinges = 0, handles = 0, pushers = 0;
   const corner = c.shape === "L" || c.shape === "diagonal";
+  const fixedSum = c.zones.reduce((n, z) => n + z.height, 0), autoZones = c.zones.filter((z) => z.height === 0).length, fits = fixedSum <= h - pl && autoZones > 0;
+  const blindW = c.shape === "blind_left" || c.shape === "blind_right" ? Math.min(c.corner || Math.round(w / 2), w - 150) : 0;
+  /** Hinge terms for the price formula: per door-height expression, how many doors use it. */
+  const byHeight = new Map<string, number>(); let hingeConst = 0;
   for (const { zone, y0, y1 } of zones) {
     const fh = Math.max(0, y1 - y0 - k.gap);
     if (zone.kind === "doors") for (const dr of corner ? zone.doors.slice(0, 1) : zone.doors) {
       doors++; fronts++;
-      if (sideHinged(dr.hinge)) { const n = hingeCount(fh, hw.hingeCount) * (corner && c.shape === "L" ? 2 : 1); hinges += n; }
+      if (sideHinged(dr.hinge)) {
+        const share = zone.doors.reduce((n, x) => n + x.share, 0) || 1, fw = corner ? 0 : ((w - blindW) * dr.share) / share - k.gap, times = corner && c.shape === "L" ? 2 : 1;
+        hinges += doorHinges(c, fh, fw) * times;
+        const wide = hw.hingeWide > 0 && fw >= hw.hingeWide ? 1 : 0;
+        if (zone.height === 0 && fits) { const expr = `(h - ${round(pl + fixedSum)}) / ${autoZones} - ${k.gap}`; byHeight.set(expr, (byHeight.get(expr) ?? 0) + times); hingeConst += wide * times; }
+        else hingeConst += doorHinges(c, fh, fw) * times;
+      }
       else if (dr.hinge === "top" || dr.hinge === "lift" || dr.hinge === "fold") add({ key: `flap:${dr.hinge}`, group: "Scharnieren en kleppen", name: `Klepbeslag ${HINGES[dr.hinge]} (set)`, qty: 1, unit: "st", variable: false, rule: "1 set per klep", formula: "1" });
       else if (dr.hinge === "bottom") { add({ key: "flap:bottom", group: "Scharnieren en kleppen", name: "Klepscharnier", qty: 2, unit: "st", variable: false, rule: "2 per klep", formula: "2" }); add({ key: "flap:stay", group: "Scharnieren en kleppen", name: "Klephouder", qty: 1, unit: "st", variable: false, rule: "1 per klep", formula: "1" }); }
       else add({ key: "slide", group: "Scharnieren en kleppen", name: "Schuifdeurbeslag (set per deur)", qty: 1, unit: "st", variable: false, rule: "1 set per schuifdeur", formula: "1" });
-      if (dr.hinge.startsWith("bifold")) add({ key: "bifold", group: "Scharnieren en kleppen", name: "Vouwdeurscharnier (middenscharnier)", qty: hingeCount(fh, hw.hingeCount), unit: "st", variable: hw.hingeCount === 0, rule: "tussen de twee deurdelen", formula: String(hingeCount(fh, hw.hingeCount)) });
+      if (dr.hinge.startsWith("bifold")) add({ key: "bifold", group: "Scharnieren en kleppen", name: "Vouwdeurscharnier (middenscharnier)", qty: doorHinges(c, fh), unit: "st", variable: hw.hingeCount === 0, rule: "tussen de twee deurdelen", formula: String(doorHinges(c, fh)) });
       if (handleKind !== "none") handles++; else if (hw.pushToOpen) pushers++;
     }
     if (zone.kind === "drawer") {
@@ -767,8 +823,10 @@ export function hardwareList(c: CabinetConfig, dims: Dims, mount: Mount, handle:
   }
   for (const inn of c.interior.inner) add(drawerLine(inn.drawer, 1, dims.d - (k.backPanel ? k.back : 0) - 25, "Binnenlade "));
   if (hinges) {
-    const perDoor = hw.hingeCount > 0, formula = perDoor ? `doors * ${hw.hingeCount}` : String(hinges);
-    add({ key: "hinge", group: "Scharnieren en kleppen", name: `${HINGE_TYPES[hw.hinge]}${hw.softClose ? " met demping" : ""}`, qty: hinges, unit: "st", variable: !perDoor, rule: perDoor ? `vast ${hw.hingeCount} per deur` : "volgt de deurhoogte (2 tot 900 mm, daarna 3, 4, 5, 6)", formula });
+    const perDoor = hw.hingeCount > 0, table = hw.hingeRules.length ? hw.hingeRules : HINGE_GUIDE;
+    const sized = [...[...byHeight].map(([expr, n]) => `${n} * (${ruleFormula(table, expr)})`), ...(hingeConst ? [String(hingeConst)] : [])].join(" + ");
+    const formula = perDoor ? `doors * ${hw.hingeCount}` : sized && sized.length <= 420 ? sized : String(hinges);
+    add({ key: "hinge", group: "Scharnieren en kleppen", name: `${HINGE_TYPES[hw.hinge]}${hw.softClose ? " met demping" : ""}`, qty: hinges, unit: "st", variable: !perDoor, rule: perDoor ? `vast ${hw.hingeCount} per deur` : `volgt de deurhoogte (${ruleText(table)})${hw.hingeWide ? `, +1 vanaf ${hw.hingeWide} mm deurbreedte` : ""}`, formula });
     add({ key: "plate", group: "Scharnieren en kleppen", name: "Montageplaat scharnier", qty: hinges, unit: "st", variable: !perDoor, rule: "1 per scharnier", formula });
   }
   if (handles) {

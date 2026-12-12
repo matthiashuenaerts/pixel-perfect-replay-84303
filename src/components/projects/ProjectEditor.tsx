@@ -71,6 +71,7 @@ import {
   materialsQuery,
   componentsQuery,
   hardwareQuery,
+  hardwarePartsQuery,
   laborQuery,
   marginsQuery,
   download,
@@ -148,6 +149,7 @@ export function ProjectEditor({ project }: { project: Project }) {
     enabled: costs,
   });
   const hardware = useQuery({ ...hardwareQuery(project.organization_id), enabled: costs }),
+    hardwareSets = useQuery({ ...hardwarePartsQuery(project.organization_id), enabled: costs }),
     labor = useQuery({ ...laborQuery(project.organization_id), enabled: costs }),
     margins = useQuery({ ...marginsQuery(project.organization_id), enabled: costs });
   const versions = useQuery({ ...versionsQuery(project.id), enabled: historyOpen });
@@ -372,7 +374,7 @@ export function ProjectEditor({ project }: { project: Project }) {
       (libraryFilter === "all" || i.mount === libraryFilter) &&
       `${i.name} ${dutchName(i.name)} ${i.sku ?? ""} ${i.tags.join(" ")}`.toLowerCase().includes(search.toLowerCase()),
   );
-  const prices = buildPriceBook(materials.data ?? [], hardware.data ?? [], labor.data ?? []);
+  const prices = buildPriceBook(materials.data ?? [], hardware.data ?? [], labor.data ?? [], hardwareSets.data ?? []);
   const estimates = costs
     ? activeItems.map((i) => ({
         item: i,
@@ -1019,7 +1021,7 @@ export function ProjectEditor({ project }: { project: Project }) {
                 </datalist>
               </Field>
               {isCabinet(item) && (
-                <CabinetConfigurator item={item} scene={scene} materials={materials.data ?? []} selected={selected} readonly={!manage} onChange={commit} open={openParts} onOpen={setOpenParts} onType={replaceType} />
+                <CabinetConfigurator item={item} scene={scene} materials={materials.data ?? []} selected={selected} readonly={!manage} onChange={commit} open={openParts} onOpen={setOpenParts} onType={replaceType} catalogue={hardware.data ?? []} sets={hardwareSets.data ?? []} />
               )}
               {!isCabinet(item) && !item.modelId && Object.entries(item.slots).map(([slot, material]) => (
                 <Field key={slot} label={slot}>
