@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowRight } from "lucide-react";
 import hero from "@/assets/hero.jpg.asset.json";
@@ -10,8 +11,8 @@ import { pageMeta } from "@/lib/seo";
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: pageMeta(
-      "Kitchen & interior sales software",
-      "KitchenFlow connects measuring, design, visualisation, pricing, sales, production and invoicing for kitchen and interior companies.",
+      tr("Kitchen & interior sales software"),
+      tr("KitchenFlow connects measuring, design, visualisation, pricing, sales, production and invoicing for kitchen and interior companies."),
       hero.url,
     ),
   }),
@@ -25,7 +26,7 @@ function Home() {
   return (
     <MarketingShell>
       <section className="relative isolate overflow-hidden">
-        <img src={hero.url} alt="Contemporary oak and stone kitchen" width={1536} height={1024} fetchPriority="high" className="absolute inset-0 -z-10 size-full object-cover" />
+        <img src={hero.url} alt={tr("Contemporary oak and stone kitchen")} width={1536} height={1024} fetchPriority="high" className="absolute inset-0 -z-10 size-full object-cover" />
         <div className="absolute inset-0 -z-10 bg-linear-to-r from-background via-background/85 to-background/10" />
         <div className="mx-auto max-w-7xl px-5 py-24 sm:py-36">
           <p className="text-xs font-medium uppercase tracking-[0.2em] text-accent">{t("hero.eyebrow")}</p>
@@ -53,7 +54,7 @@ function Home() {
       </section>
 
       <section className="mx-auto grid max-w-7xl items-center gap-12 px-5 py-24 lg:grid-cols-2">
-        <img src={detail.url} alt="Oak panel, hinge and measured drawing on a stone worktop" width={1024} height={1536} loading="lazy" className="aspect-[4/5] w-full rounded-md object-cover" />
+        <img src={detail.url} alt={tr("Oak panel, hinge and measured drawing on a stone worktop")} width={1024} height={1536} loading="lazy" className="aspect-[4/5] w-full rounded-md object-cover" />
         <div className="space-y-10">
           {([1, 2, 3] as const).map((n) => (
             <div key={n}>

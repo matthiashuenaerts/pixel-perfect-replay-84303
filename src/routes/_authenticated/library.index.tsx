@@ -1,3 +1,4 @@
+import { tr, tx } from "@/lib/i18n";
 import { pageMeta } from "@/lib/seo";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -29,7 +30,7 @@ export const Route = createFileRoute("/_authenticated/library/")({
     ...(typeof s["sort"] === "string" ? { sort: s["sort"] } : {}),
     ...(s["scope"] === "starter" || s["scope"] === "mine" ? { scope: s["scope"] } : {}),
   }),
-  head: () => ({ meta: [...pageMeta("Library", "Browse cabinets and accessories in your KitchenFlow starter and organization libraries.")] }),
+  head: () => ({ meta: [...pageMeta(tr("Library"), tr("Browse cabinets and accessories in your KitchenFlow starter and organization libraries."))] }),
   component: Library,
 });
 
@@ -71,7 +72,7 @@ function Library() {
     const { data, error } = await supabase.rpc("duplicate_library_item", { _item: id, _org: orgId });
     if (error) { toast.error(error.message); return; }
     await qc.invalidateQueries({ queryKey: ["lib"] });
-    toast.success("Added to your library");
+    toast.success(tr("Added to your library"));
     nav({ to: "/library/$itemId", params: { itemId: data } });
   }
   async function createNew(type?: (typeof TYPES)[number]) {
@@ -100,10 +101,10 @@ function Library() {
     setBusy(true);
     try {
       const rows = parseCsv(await file.text());
-      if (!rows.length) throw new Error("The file has no rows");
+      if (!rows.length) throw new Error(tr("The file has no rows"));
       const n = (v: string | undefined, d: number) => (v && !Number.isNaN(Number(v)) ? Math.round(Number(v)) : d);
       const payload = rows.map((r, idx) => {
-        if (!r["name"]) throw new Error(`Row ${idx + 2}: name is required`);
+        if (!r["name"]) throw new Error(tr`Row ${idx + 2}: name is required`);
         validateImageReference(r["image_url"] || r["image_path"]);
         const w = n(r["width"], 600), h = n(r["height"], 720), d = n(r["depth"], 560);
         return {
@@ -121,9 +122,9 @@ function Library() {
       const { error } = await supabase.from("library_items").insert(payload);
       if (error) throw error;
       await qc.invalidateQueries({ queryKey: ["lib", "items"] });
-      toast.success(`Imported ${payload.length} items`);
+      toast.success(tr`Imported ${payload.length} items`);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Import failed");
+      toast.error(e instanceof Error ? e.message : tr("Import failed"));
     } finally {
       setBusy(false);
       if (fileRef.current) fileRef.current.value = "";
@@ -132,58 +133,58 @@ function Library() {
 
   return (
     <>
-      <PageHeader title="Library" description="Cabinets and accessories. Starter items are shared; duplicate one to change it.">
+      <PageHeader title={tr("Library")} description={tr("Cabinets and accessories. Starter items are shared; duplicate one to change it.")}>
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" size="sm" onClick={exportCsv}><Download /> Export CSV</Button>
+          <Button variant="outline" size="sm" onClick={exportCsv}><Download /> {tr("Export CSV")}</Button>
           {manage && (
             <>
-              <Button variant="outline" size="sm" disabled={busy} onClick={() => fileRef.current?.click()}><Upload /> Import CSV</Button>
+              <Button variant="outline" size="sm" disabled={busy} onClick={() => fileRef.current?.click()}><Upload /> {tr("Import CSV")}</Button>
               <input ref={fileRef} type="file" accept=".csv,text/csv" className="hidden" onChange={(e) => e.target.files?.[0] && importCsv(e.target.files[0])} />
-              <Button size="sm" onClick={() => setPicking(true)}><Plus /> New cabinet</Button>
+              <Button size="sm" onClick={() => setPicking(true)}><Plus /> {tr("New cabinet")}</Button>
             </>
           )}
         </div>
       </PageHeader>
       <Dialog open={picking} onOpenChange={setPicking}>
         <DialogContent className="max-h-[85vh] max-w-4xl overflow-y-auto">
-          <DialogHeader><DialogTitle>Nieuwe kast</DialogTitle><DialogDescription>Kies een kasttype om mee te starten. Daarna pas je in de kastbouwer maten, fronten, verbindingen en beslag aan.</DialogDescription></DialogHeader>
+          <DialogHeader><DialogTitle>{tr("Nieuwe kast")}</DialogTitle><DialogDescription>{tr("Kies een kasttype om mee te starten. Daarna pas je in de kastbouwer maten, fronten, verbindingen en beslag aan.")}</DialogDescription></DialogHeader>
           {PRESET_GROUPS.map((g) => <section key={g} className="space-y-2">
-            <h3 className="text-sm font-medium">{g}</h3>
+            <h3 className="text-sm font-medium">{tx(g)}</h3>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-5">
               {TYPES.filter((t) => t.p.group === g).map((t) => <button key={t.p.key} type="button" className="rounded-md border border-border p-2 text-left hover:border-primary hover:bg-muted/50" onClick={() => createNew(t)}>
                 <CabinetElevation w={t.dims.w} h={t.dims.h} doors={t.n.doors} drawers={t.n.drawers} mount={t.p.mount} className="mx-auto h-20" />
-                <span className="mt-1 block text-xs font-medium leading-tight">{t.p.name}</span><span className="block text-[11px] text-muted-foreground">{t.dims.w} × {t.dims.h} × {t.dims.d}</span>
+                <span className="mt-1 block text-xs font-medium leading-tight">{tx(t.p.name)}</span><span className="block text-[11px] text-muted-foreground">{tx(t.dims.w)} × {tx(t.dims.h)} × {tx(t.dims.d)}</span>
               </button>)}
             </div>
           </section>)}
-          <Button variant="outline" onClick={() => createNew()}>Leeg artikel (geen kast, bv. plint of accessoire)</Button>
+          <Button variant="outline" onClick={() => createNew()}>{tr("Leeg artikel (geen kast, bv. plint of accessoire)")}</Button>
         </DialogContent>
       </Dialog>
       <div className="mb-6 grid gap-3 sm:grid-cols-[minmax(0,1fr)_220px_160px]">
         <div className="relative">
           <Search className="absolute top-2.5 left-3 size-4 text-muted-foreground" />
-          <Input aria-label="Search library" placeholder="Search name, SKU or tag" className="pl-9" value={q} onChange={(e) => setSearch({ q: e.target.value || undefined })} />
+          <Input aria-label={tr("Search library")} placeholder={tr("Search name, SKU or tag")} className="pl-9" value={q} onChange={(e) => setSearch({ q: e.target.value || undefined })} />
         </div>
         <Select value={cat} onValueChange={(v) => setSearch({ cat: v === "all" ? undefined : v })}>
-          <SelectTrigger aria-label="Category"><SelectValue /></SelectTrigger>
+          <SelectTrigger aria-label={tr("Category")}><SelectValue /></SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All categories</SelectItem>
-            {cats.data?.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}
+            <SelectItem value="all">{tr("All categories")}</SelectItem>
+            {cats.data?.map((c) => <SelectItem key={c.id} value={c.id}>{tx(c.name)}</SelectItem>)}
           </SelectContent>
         </Select>
         <Select value={scope} onValueChange={(v) => setSearch({ scope: v === "all" ? undefined : (v as Search["scope"]) })}>
-          <SelectTrigger aria-label="Source"><SelectValue /></SelectTrigger>
+          <SelectTrigger aria-label={tr("Source")}><SelectValue /></SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All items</SelectItem>
-            <SelectItem value="starter">Starter library</SelectItem>
-            <SelectItem value="mine">My library</SelectItem>
+            <SelectItem value="all">{tr("All items")}</SelectItem>
+            <SelectItem value="starter">{tr("Starter library")}</SelectItem>
+            <SelectItem value="mine">{tr("My library")}</SelectItem>
           </SelectContent>
         </Select>
       </div>
-      <div className="mb-4 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3"><p className="text-sm text-muted-foreground">{filtered.length} items</p><div className="flex items-center gap-2"><Select value={sort} onValueChange={(v) => setSearch({ sort: v })}><SelectTrigger aria-label="Sort library" className="w-36"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="name">Name</SelectItem><SelectItem value="width">Width</SelectItem><SelectItem value="updated">Recently updated</SelectItem></SelectContent></Select><Button size="icon" variant={view === "grid" ? "secondary" : "ghost"} aria-label="Grid view" onClick={() => setSearch({ view: "grid" })}><LayoutGrid /></Button><Button size="icon" variant={view === "list" ? "secondary" : "ghost"} aria-label="List view" onClick={() => setSearch({ view: "list" })}><List /></Button></div></div>
-      {items.isError && <Card className="p-6">Could not load the library. <Button variant="outline" onClick={() => items.refetch()}>Retry</Button></Card>}
-      {items.isLoading ? <p className="text-muted-foreground">Loading…</p> : filtered.length === 0 ? (
-        <Card className="p-10 text-center text-muted-foreground">No items match these filters.</Card>
+      <div className="mb-4 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3"><p className="text-sm text-muted-foreground">{tx(filtered.length)} {tr("items")}</p><div className="flex items-center gap-2"><Select value={sort} onValueChange={(v) => setSearch({ sort: v })}><SelectTrigger aria-label={tr("Sort library")} className="w-36"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="name">{tr("Name")}</SelectItem><SelectItem value="width">{tr("Width")}</SelectItem><SelectItem value="updated">{tr("Recently updated")}</SelectItem></SelectContent></Select><Button size="icon" variant={view === "grid" ? "secondary" : "ghost"} aria-label={tr("Grid view")} onClick={() => setSearch({ view: "grid" })}><LayoutGrid /></Button><Button size="icon" variant={view === "list" ? "secondary" : "ghost"} aria-label={tr("List view")} onClick={() => setSearch({ view: "list" })}><List /></Button></div></div>
+      {items.isError && <Card className="p-6">{tr("Could not load the library.")} <Button variant="outline" onClick={() => items.refetch()}>{tr("Retry")}</Button></Card>}
+      {items.isLoading ? <p className="text-muted-foreground">{tr("Loading…")}</p> : filtered.length === 0 ? (
+        <Card className="p-10 text-center text-muted-foreground">{tr("No items match these filters.")}</Card>
       ) : (
         <div className={view === "list" ? "grid gap-3" : "grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"}>
           {filtered.map((i) => (
@@ -193,15 +194,15 @@ function Library() {
               </Link>
               <div className="flex flex-1 flex-col gap-1 p-4">
                 <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
-                  <Link to="/library/$itemId" params={{ itemId: i.id }} className="min-w-0 font-medium hover:underline"><span className="line-clamp-2">{i.name}</span></Link>
-                  <Badge variant={i.organization_id ? "default" : "secondary"} className="shrink-0">{i.organization_id ? "Mine" : "Starter"}</Badge>
+                  <Link to="/library/$itemId" params={{ itemId: i.id }} className="min-w-0 font-medium hover:underline"><span className="line-clamp-2">{tx(i.name)}</span></Link>
+                  <Badge variant={i.organization_id ? "default" : "secondary"} className="shrink-0">{i.organization_id ? tr("Mine") : tr("Starter")}</Badge>
                 </div>
-                <p className="text-xs text-muted-foreground">{catName(i.category_id)} · {i.sku ?? "no SKU"}</p>
-                <p className="text-xs text-muted-foreground">{i.width_mm} × {i.height_mm} × {i.depth_mm} mm</p>
-                {i.description && <p className="line-clamp-2 text-xs text-muted-foreground">{i.description}</p>}
-                {i.tags.length > 0 && <div className="flex flex-wrap gap-1 pt-1">{i.tags.slice(0, 3).map((tag) => <Badge variant="outline" key={tag}>{tag}</Badge>)}</div>}
+                <p className="text-xs text-muted-foreground">{catName(i.category_id)} · {tx(i.sku) ?? tr("no SKU")}</p>
+                <p className="text-xs text-muted-foreground">{tx(i.width_mm)} × {tx(i.height_mm)} × {tx(i.depth_mm)} {tr("mm")}</p>
+                {i.description && <p className="line-clamp-2 text-xs text-muted-foreground">{tx(i.description)}</p>}
+                {i.tags.length > 0 && <div className="flex flex-wrap gap-1 pt-1">{i.tags.slice(0, 3).map((tag) => <Badge variant="outline" key={tag}>{tx(tag)}</Badge>)}</div>}
                 {manage && (
-                  <Button variant="ghost" size="sm" className="mt-auto self-start px-0" onClick={() => duplicate(i.id)}><Copy /> {i.organization_id ? "Duplicate" : "Add to my library"}</Button>
+                  <Button variant="ghost" size="sm" className="mt-auto self-start px-0" onClick={() => duplicate(i.id)}><Copy /> {i.organization_id ? tr("Duplicate") : tr("Add to my library")}</Button>
                 )}
               </div>
             </Card>
@@ -215,5 +216,5 @@ function Library() {
 function LibraryImage({ item, color }: { item: Item; color: string | undefined }) {
   const image = useSignedUrl(item.image_path);
   const [failed, setFailed] = useState<string | null>(null);
-  return image.data && failed !== image.data ? <img src={image.data} alt={item.name} width={320} height={200} loading="lazy" onError={() => setFailed(image.data ?? null)} className="mx-auto h-32 w-full rounded-md object-contain" /> : <CabinetElevation w={item.width_mm} h={item.height_mm} doors={item.door_count} drawers={item.drawer_count} mount={item.mount} color={color} className="mx-auto h-32" />;
+  return image.data && failed !== image.data ? <img src={image.data} alt={tx(item.name)} width={320} height={200} loading="lazy" onError={() => setFailed(image.data ?? null)} className="mx-auto h-32 w-full rounded-md object-contain" /> : <CabinetElevation w={item.width_mm} h={item.height_mm} doors={item.door_count} drawers={item.drawer_count} mount={item.mount} color={color} className="mx-auto h-32" />;
 }

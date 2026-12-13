@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { MarketingShell } from "@/components/site/MarketingShell";
 import { Button } from "@/components/ui/button";
@@ -5,7 +6,7 @@ import { useI18n, type TKey } from "@/lib/i18n";
 import { pageMeta } from "@/lib/seo";
 
 export const Route = createFileRoute("/pricing")({
-  head: () => ({ meta: pageMeta("Pricing", "Starter, Professional and Enterprise plans for kitchen and interior studios.") }),
+  head: () => ({ meta: pageMeta(tr("Pricing"), tr("Starter, Professional and Enterprise plans for kitchen and interior studios.")) }),
   component: Pricing,
 });
 

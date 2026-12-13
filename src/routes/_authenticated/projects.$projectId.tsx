@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import { createFileRoute } from "@tanstack/react-router";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { ProjectEditor } from "@/components/projects/ProjectEditor";
@@ -8,8 +9,8 @@ export const Route = createFileRoute("/_authenticated/projects/$projectId")({
     context.queryClient.ensureQueryData(projectQuery(params.projectId)),
   head: ({ loaderData }) => ({
     meta: pageMeta(
-      loaderData?.name ?? "Project editor",
-      "Plan rooms, position cabinets and manage saved kitchen layouts in KitchenFlow.",
+      loaderData?.name ?? tr("Project editor"),
+      tr("Plan rooms, position cabinets and manage saved kitchen layouts in KitchenFlow."),
     ),
   }),
   component: ProjectPage,

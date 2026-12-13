@@ -1,3 +1,4 @@
+import { tr, tx } from "@/lib/i18n";
 import { pageMeta } from "@/lib/seo";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
@@ -8,7 +9,7 @@ import { useSessionUser } from "@/lib/auth";
 import { setActiveOrgId } from "@/lib/org";
 
 export const Route = createFileRoute("/invite/$token")({
-  head: () => ({ meta: [...pageMeta("Team invitation", "Accept an invitation to join a KitchenFlow organization."), { name: "robots", content: "noindex" }] }),
+  head: () => ({ meta: [...pageMeta(tr("Team invitation"), tr("Accept an invitation to join a KitchenFlow organization.")), { name: "robots", content: "noindex" }] }),
   component: Invite,
 });
 
@@ -31,19 +32,19 @@ function Invite() {
   return (
     <div className="mx-auto flex min-h-screen max-w-md flex-col justify-center px-6">
       <Logo />
-      <h1 className="mt-10 text-4xl font-medium">You're invited to a team</h1>
+      <h1 className="mt-10 text-4xl font-medium">{tr("You're invited to a team")}</h1>
       {user ? (
         <>
-          <p className="mt-4 text-muted-foreground">Signed in as {user.email}. Accept to join the workspace.</p>
-          {error && <p role="alert" className="mt-4 text-sm text-destructive">{error}</p>}
-          <Button className="mt-6" onClick={accept} disabled={busy}>Accept invitation</Button>
+          <p className="mt-4 text-muted-foreground">{tr("Signed in as")} {tx(user.email)}{tr(". Accept to join the workspace.")}</p>
+          {error && <p role="alert" className="mt-4 text-sm text-destructive">{tx(error)}</p>}
+          <Button className="mt-6" onClick={accept} disabled={busy}>{tr("Accept invitation")}</Button>
         </>
       ) : (
         <>
-          <p className="mt-4 text-muted-foreground">Log in or create an account with the email address the invitation was sent to.</p>
+          <p className="mt-4 text-muted-foreground">{tr("Log in or create an account with the email address the invitation was sent to.")}</p>
           <div className="mt-6 flex gap-3">
-            <Button asChild><Link to="/auth" search={{ mode: "signup", invite: token }}>Create account</Link></Button>
-            <Button asChild variant="outline"><Link to="/auth" search={{ invite: token }}>Log in</Link></Button>
+            <Button asChild><Link to="/auth" search={{ mode: "signup", invite: token }}>{tr("Create account")}</Link></Button>
+            <Button asChild variant="outline"><Link to="/auth" search={{ invite: token }}>{tr("Log in")}</Link></Button>
           </div>
         </>
       )}

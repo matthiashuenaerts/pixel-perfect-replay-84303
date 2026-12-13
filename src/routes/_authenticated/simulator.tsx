@@ -1,3 +1,4 @@
+import { tr, tx } from "@/lib/i18n";
 import { pageMeta } from "@/lib/seo";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -14,7 +15,7 @@ import { buildPriceBook, componentsQuery, hardwarePartsQuery, hardwareQuery, ite
 import { useActiveOrg } from "@/lib/org";
 
 export const Route = createFileRoute("/_authenticated/simulator")({
-  head: () => ({ meta: [...pageMeta("Cost simulation", "Compare the effect of material and labour price changes in KitchenFlow.")] }),
+  head: () => ({ meta: [...pageMeta(tr("Cost simulation"), tr("Compare the effect of material and labour price changes in KitchenFlow."))] }),
   component: Simulator,
 });
 
@@ -59,42 +60,42 @@ function Simulator() {
   }, [items.data, mats.data, hw.data, sets.data, lab.data, comps.data, margins.data, target, change, keepPrice, org?.rounding_mode]);
 
   if (!org) return null;
-  if (!can("costs.view")) return <><PageHeader title="Cost simulation" /><p className="text-muted-foreground">Costs are hidden for your role.</p></>;
+  if (!can("costs.view")) return <><PageHeader title={tr("Cost simulation")} /><p className="text-muted-foreground">{tr("Costs are hidden for your role.")}</p></>;
   const avg = (f: (r: (typeof rows)[number]) => Decimal) => rows.length ? rows.reduce((s, r) => s.plus(f(r)), new Decimal(0)).div(rows.length) : new Decimal(0);
 
   return (
     <>
-      <PageHeader title="Cost simulation" description="What happens to your costs and margins if a price changes? Nothing is saved." />
+      <PageHeader title={tr("Cost simulation")} description={tr("What happens to your costs and margins if a price changes? Nothing is saved.")} />
       <Card className="mb-6">
         <CardContent className="grid gap-4 p-5 sm:grid-cols-3">
-          <div className="space-y-1.5"><Label htmlFor="t">Price that changes</Label>
+          <div className="space-y-1.5"><Label htmlFor="t">{tr("Price that changes")}</Label>
             <Select value={target} onValueChange={setTarget}><SelectTrigger id="t"><SelectValue /></SelectTrigger>
               <SelectContent>
-                {["board", "front", "worktop", "edge", "glass", "metal"].map((k) => <SelectItem key={k} value={`kind:${k}`}>All {k} materials</SelectItem>)}
-                <SelectItem value="hardware">All hardware</SelectItem>
-                <SelectItem value="labor">All labour rates</SelectItem>
-                {mats.data?.map((m) => <SelectItem key={m.id} value={`mat:${m.id}`}>{m.name}</SelectItem>)}
+                {["board", "front", "worktop", "edge", "glass", "metal"].map((k) => <SelectItem key={k} value={`kind:${k}`}>{tr("All")} {tx(k)} {tr("materials")}</SelectItem>)}
+                <SelectItem value="hardware">{tr("All hardware")}</SelectItem>
+                <SelectItem value="labor">{tr("All labour rates")}</SelectItem>
+                {mats.data?.map((m) => <SelectItem key={m.id} value={`mat:${m.id}`}>{tx(m.name)}</SelectItem>)}
               </SelectContent></Select>
           </div>
-          <div className="space-y-1.5"><Label htmlFor="c">Change (%)</Label><Input id="c" inputMode="decimal" value={change} onChange={(e) => setChange(e.target.value)} /></div>
-          <div className="space-y-1.5"><Label htmlFor="k">Sales prices</Label>
+          <div className="space-y-1.5"><Label htmlFor="c">{tr("Change (%)")}</Label><Input id="c" inputMode="decimal" value={change} onChange={(e) => setChange(e.target.value)} /></div>
+          <div className="space-y-1.5"><Label htmlFor="k">{tr("Sales prices")}</Label>
             <Select value={keepPrice} onValueChange={setKeepPrice}><SelectTrigger id="k"><SelectValue /></SelectTrigger>
-              <SelectContent><SelectItem value="price">Keep current sales prices</SelectItem><SelectItem value="markup">Keep markup (prices follow)</SelectItem></SelectContent></Select>
+              <SelectContent><SelectItem value="price">{tr("Keep current sales prices")}</SelectItem><SelectItem value="markup">{tr("Keep markup (prices follow)")}</SelectItem></SelectContent></Select>
           </div>
         </CardContent>
       </Card>
       <div className="mb-6 grid gap-4 sm:grid-cols-3">
-        <Stat label="Items affected" v={String(rows.length)} />
-        <Stat label="Average cost change" v={`€ ${avg((r) => r.after.cost.minus(r.before.cost)).toFixed(2)}`} />
-        <Stat label="Average margin" v={`${avg((r) => r.marginBefore).toFixed(1)}% → ${avg((r) => r.marginAfter).toFixed(1)}%`} />
+        <Stat label={tr("Items affected")} v={String(rows.length)} />
+        <Stat label={tr("Average cost change")} v={`€ ${avg((r) => r.after.cost.minus(r.before.cost)).toFixed(2)}`} />
+        <Stat label={tr("Average margin")} v={`${avg((r) => r.marginBefore).toFixed(1)}% → ${avg((r) => r.marginAfter).toFixed(1)}%`} />
       </div>
       <Card className="overflow-x-auto">
         <Table>
-          <TableHeader><TableRow><TableHead>Item</TableHead><TableHead className="text-right">Cost now</TableHead><TableHead className="text-right">Cost after</TableHead><TableHead className="text-right">Sales after</TableHead><TableHead className="text-right">Margin</TableHead></TableRow></TableHeader>
+          <TableHeader><TableRow><TableHead>{tr("Item")}</TableHead><TableHead className="text-right">{tr("Cost now")}</TableHead><TableHead className="text-right">{tr("Cost after")}</TableHead><TableHead className="text-right">{tr("Sales after")}</TableHead><TableHead className="text-right">{tr("Margin")}</TableHead></TableRow></TableHeader>
           <TableBody>
             {rows.slice(0, 200).map((r) => (
               <TableRow key={r.i.id}>
-                <TableCell><Link to="/library/$itemId" params={{ itemId: r.i.id }} className="hover:underline">{r.i.name}</Link></TableCell>
+                <TableCell><Link to="/library/$itemId" params={{ itemId: r.i.id }} className="hover:underline">{tx(r.i.name)}</Link></TableCell>
                 <TableCell className="text-right">€ {r.before.cost.toFixed(2)}</TableCell>
                 <TableCell className="text-right">€ {r.after.cost.toFixed(2)}</TableCell>
                 <TableCell className="text-right">€ {r.salesAfter.toFixed(2)}</TableCell>
@@ -103,12 +104,12 @@ function Simulator() {
             ))}
           </TableBody>
         </Table>
-        {rows.length === 0 && <p className="p-6 text-sm text-muted-foreground">No items use this price.</p>}
+        {rows.length === 0 && <p className="p-6 text-sm text-muted-foreground">{tr("No items use this price.")}</p>}
       </Card>
     </>
   );
 }
 
 function Stat({ label, v }: { label: string; v: string }) {
-  return <Card><CardContent className="p-5"><p className="text-sm text-muted-foreground">{label}</p><p className="mt-1 font-display text-2xl">{v}</p></CardContent></Card>;
+  return <Card><CardContent className="p-5"><p className="text-sm text-muted-foreground">{tx(label)}</p><p className="mt-1 font-display text-2xl">{tx(v)}</p></CardContent></Card>;
 }

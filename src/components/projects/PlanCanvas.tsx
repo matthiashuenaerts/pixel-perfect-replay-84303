@@ -1,3 +1,4 @@
+import { tr, tx } from "@/lib/i18n";
 import { useEffect, useRef, useState } from "react";
 import { cabinetName } from "@/lib/planner/cabinet";
 import { Stage, Layer, Line, Rect, Text, Group, Circle, Arc } from "react-konva";
@@ -252,7 +253,7 @@ export default function PlanCanvas(props: Props) {
       >
         <Layer>
           {room.walls.length > 2 && <Line points={room.walls.flatMap((w) => [w.a.x, w.a.y])} closed fill={colors.secondary} opacity={0.3} listening={false} />}
-          {gridLines}
+          {tx(gridLines)}
           {room.references
             .filter(() => layers.references)
             .map((r, i) => (
@@ -498,17 +499,17 @@ export default function PlanCanvas(props: Props) {
         </Layer>
       </Stage>
       {tool === "wall" && <div className="absolute left-3 top-3 flex max-w-[calc(100%-24px)] flex-wrap items-center gap-2 rounded-md border border-border bg-background p-2">
-        <label className="flex items-center gap-1 text-xs">mm<input aria-label="New wall length" type="number" min="10" value={wallLength} onChange={(e) => setWallLength(e.target.value)} className="w-20 rounded border border-input bg-background p-1" /></label>
-        <label className="flex items-center gap-1 text-xs">°<input aria-label="New wall angle" type="number" value={wallAngle} onChange={(e) => setWallAngle(e.target.value)} className="w-16 rounded border border-input bg-background p-1" /></label>
-        <Button size="sm" disabled={!start || readonly} onClick={() => { if (!start) return; const length = Number(wallLength), angle = Number(wallAngle) * Math.PI / 180; if (!Number.isFinite(length) || !Number.isFinite(angle) || length < 10) return; const b = { x: Math.round(start.x + length * Math.cos(angle)), y: Math.round(start.y + length * Math.sin(angle)) }; onWall(start, b); setStart(b); }}>Add wall</Button>
-        <Button size="sm" variant="outline" disabled={!start} onClick={() => setStart(null)}>Finish</Button>
+        <label className="flex items-center gap-1 text-xs">{tr("mm")}<input aria-label={tr("New wall length")} type="number" min="10" value={wallLength} onChange={(e) => setWallLength(e.target.value)} className="w-20 rounded border border-input bg-background p-1" /></label>
+        <label className="flex items-center gap-1 text-xs">°<input aria-label={tr("New wall angle")} type="number" value={wallAngle} onChange={(e) => setWallAngle(e.target.value)} className="w-16 rounded border border-input bg-background p-1" /></label>
+        <Button size="sm" disabled={!start || readonly} onClick={() => { if (!start) return; const length = Number(wallLength), angle = Number(wallAngle) * Math.PI / 180; if (!Number.isFinite(length) || !Number.isFinite(angle) || length < 10) return; const b = { x: Math.round(start.x + length * Math.cos(angle)), y: Math.round(start.y + length * Math.sin(angle)) }; onWall(start, b); setStart(b); }}>{tr("Add wall")}</Button>
+        <Button size="sm" variant="outline" disabled={!start} onClick={() => setStart(null)}>{tr("Finish")}</Button>
       </div>}
       <div className="absolute bottom-4 right-4 flex items-center gap-1 rounded-md border border-border bg-background p-1">
         <Button
           variant="ghost"
           size="icon"
-          title="Zoom out"
-          aria-label="Zoom out"
+          title={tr("Zoom out")}
+          aria-label={tr("Zoom out")}
           onClick={() => zoom(1 / 1.2, { x: size.width / 2, y: size.height / 2 })}
         >
           <Minus />
@@ -517,19 +518,18 @@ export default function PlanCanvas(props: Props) {
         <Button
           variant="ghost"
           size="icon"
-          title="Zoom in"
-          aria-label="Zoom in"
+          title={tr("Zoom in")}
+          aria-label={tr("Zoom in")}
           onClick={() => zoom(1.2, { x: size.width / 2, y: size.height / 2 })}
         >
           <Plus />
         </Button>
-        <Button variant="ghost" size="icon" title="Fit room" aria-label="Fit room" onClick={fit}>
+        <Button variant="ghost" size="icon" title={tr("Fit room")} aria-label={tr("Fit room")} onClick={fit}>
           <Maximize />
         </Button>
       </div>
       <span className="absolute bottom-4 left-4 text-xs text-muted-foreground">
-        {Math.round(b.width)} × {Math.round(b.height)} mm
-      </span>
+        {Math.round(b.width)} × {Math.round(b.height)} {tr("mm")}</span>
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import { useEffect, useMemo, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
@@ -114,7 +115,7 @@ export function RenderViewport({ target, rendering, samples, width, fov, project
     onApi({
       capture: () => new Promise((resolve, reject) => {
         if (!rendering) gl.render(scene, camera);
-        (rendering ? despeckle(gl.domElement) : gl.domElement).toBlob((blob) => blob ? resolve(blob) : reject(new Error("The image could not be captured")), "image/png");
+        (rendering ? despeckle(gl.domElement) : gl.domElement).toBlob((blob) => blob ? resolve(blob) : reject(new Error(tr("The image could not be captured"))), "image/png");
       }),
       camera: () => ({ position: camera.position.toArray() as [number, number, number], target: (controls.current?.target ?? new Vector3(...target)).toArray() as [number, number, number], fov: camera instanceof PerspectiveCamera ? camera.fov : 50 }),
       restore: (view) => { if (camera instanceof PerspectiveCamera) { camera.fov = view.fov; camera.updateProjectionMatrix(); } fly.current = { position: new Vector3(...view.position), target: new Vector3(...view.target) }; },
@@ -205,7 +206,7 @@ export function RenderViewport({ target, rendering, samples, width, fov, project
       pt.setScene(snapshot, camera);
       if (cancelled) return;
       starting.current = false;
-    }).catch((error: unknown) => { if (!cancelled) onError(error instanceof Error ? error.message : "Path tracing is unavailable on this device"); });
+    }).catch((error: unknown) => { if (!cancelled) onError(error instanceof Error ? error.message : tr("Path tracing is unavailable on this device")); });
     return () => { cancelled = true; tracer.current?.dispose(); tracer.current = null; environment?.dispose(); view.map?.dispose(); denoise?.material.dispose(); denoise?.dispose(); starting.current = false; gl.setPixelRatio(pixelRatio); gl.setSize(size.width, size.height, false); };
   }, [rendering, samples, width, gl, scene, camera, size.width, size.height, onError]);
   useFrame((state) => {

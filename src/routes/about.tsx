@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import { createFileRoute } from "@tanstack/react-router";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -14,7 +15,7 @@ import { useI18n } from "@/lib/i18n";
 import { pageMeta } from "@/lib/seo";
 
 export const Route = createFileRoute("/about")({
-  head: () => ({ meta: pageMeta("About & contact", "Get in touch with KitchenFlow about software for your kitchen or interior studio.") }),
+  head: () => ({ meta: pageMeta(tr("About & contact"), tr("Get in touch with KitchenFlow about software for your kitchen or interior studio.")) }),
   component: About,
 });
 
@@ -33,7 +34,7 @@ function About() {
   const onSubmit = async (v: Values) => {
     const { error } = await supabase.from("contact_submissions").insert({ name: v.name, email: v.email, company: v.company || null, message: v.message });
     if (error) {
-      toast.error(error.message.includes("Too many") ? error.message : "Your message could not be sent. Please try again.");
+      toast.error(error.message.includes("Too many") ? error.message : tr("Your message could not be sent. Please try again."));
       return;
     }
     reset();
@@ -60,7 +61,7 @@ function About() {
               <div className="space-y-1.5">
                 <Label htmlFor="c-email">{t("contact.email")}</Label>
                 <Input id="c-email" type="email" autoComplete="email" aria-invalid={!!err.email} {...register("email")} />
-                {err.email && <p className="text-xs text-destructive">Enter a valid email address.</p>}
+                {err.email && <p className="text-xs text-destructive">{tr("Enter a valid email address.")}</p>}
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="c-company">{t("contact.company")}</Label>
@@ -69,7 +70,7 @@ function About() {
               <div className="space-y-1.5">
                 <Label htmlFor="c-message">{t("contact.message")}</Label>
                 <Textarea id="c-message" rows={5} aria-invalid={!!err.message} {...register("message")} />
-                {err.message && <p className="text-xs text-destructive">Please write at least 5 characters.</p>}
+                {err.message && <p className="text-xs text-destructive">{tr("Please write at least 5 characters.")}</p>}
               </div>
               <Button type="submit" disabled={formState.isSubmitting}>{t("contact.send")}</Button>
             </form>

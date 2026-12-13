@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import { pageMeta } from "@/lib/seo";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
@@ -11,7 +12,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { myOrgsQuery, setActiveOrgId } from "@/lib/org";
 
 export const Route = createFileRoute("/_authenticated/onboarding")({
-  head: () => ({ meta: [...pageMeta("Create your organization", "Create your company workspace in KitchenFlow.")] }),
+  head: () => ({ meta: [...pageMeta(tr("Create your organization"), tr("Create your company workspace in KitchenFlow."))] }),
   component: Onboarding,
 });
 
@@ -30,32 +31,32 @@ function Onboarding() {
     if (error) { toast.error(error.message); return; }
     setActiveOrgId(data);
     await qc.invalidateQueries({ queryKey: myOrgsQuery.queryKey });
-    toast.success("Organization created");
+    toast.success(tr("Organization created"));
     navigate({ to: "/settings" });
   }
 
   return (
     <div className="mx-auto max-w-lg py-10">
-      <h1 className="text-4xl font-medium">Create your organization</h1>
-      <p className="mt-2 text-muted-foreground">This is your company's workspace. You'll be its owner and can invite your team next.</p>
+      <h1 className="text-4xl font-medium">{tr("Create your organization")}</h1>
+      <p className="mt-2 text-muted-foreground">{tr("This is your company's workspace. You'll be its owner and can invite your team next.")}</p>
       <form onSubmit={submit} className="mt-8 space-y-5">
         <div className="space-y-1.5">
-          <Label htmlFor="org-name">Company name</Label>
+          <Label htmlFor="org-name">{tr("Company name")}</Label>
           <Input id="org-name" required minLength={2} maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />
         </div>
         <div className="space-y-1.5">
-          <Label htmlFor="org-lang">Language for client documents</Label>
+          <Label htmlFor="org-lang">{tr("Language for client documents")}</Label>
           <Select value={lang} onValueChange={setLang}>
             <SelectTrigger id="org-lang"><SelectValue /></SelectTrigger>
             <SelectContent>
-              <SelectItem value="nl">Nederlands</SelectItem>
-              <SelectItem value="fr">Français</SelectItem>
-              <SelectItem value="en">English</SelectItem>
+              <SelectItem value="nl">{tr("Nederlands")}</SelectItem>
+              <SelectItem value="fr">{tr("Français")}</SelectItem>
+              <SelectItem value="en">{tr("English")}</SelectItem>
             </SelectContent>
           </Select>
         </div>
-        <p className="text-sm text-muted-foreground">Defaults: Belgium, EUR, metric, VAT 21% and 6% renovation rate. You can change these afterwards.</p>
-        <Button type="submit" disabled={busy}>Create organization</Button>
+        <p className="text-sm text-muted-foreground">{tr("Defaults: Belgium, EUR, metric, VAT 21% and 6% renovation rate. You can change these afterwards.")}</p>
+        <Button type="submit" disabled={busy}>{tr("Create organization")}</Button>
       </form>
     </div>
   );

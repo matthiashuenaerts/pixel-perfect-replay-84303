@@ -1,3 +1,4 @@
+import { tr, tx } from "@/lib/i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { Edges, Html, Line, OrbitControls, OrthographicCamera, PerspectiveCamera, TransformControls } from "@react-three/drei";
@@ -73,9 +74,9 @@ function MoverView({ mover, open, top, s, onToggle }: { mover: Mover; open: bool
     {mover.parts.map((p) => <PartView key={p.id} part={p} loose={open} s={s} />)}
     {mover.children.map((c) => <MoverView key={c.id} mover={c} open={open} top={false} s={s} onToggle={onToggle} />)}
   </>;
-  if (m.type === "slide") return <group ref={ref} {...click}>{content}</group>;
+  if (m.type === "slide") return <group ref={ref} {...click}>{tx(content)}</group>;
   const pivot: V3 = [m.pivot[0] / 1000, m.pivot[1] / 1000, m.pivot[2] / 1000];
-  return <group position={pivot} {...click}><group ref={ref}><group position={[-pivot[0], -pivot[1], -pivot[2]]}>{content}</group></group></group>;
+  return <group position={pivot} {...click}><group ref={ref}><group position={[-pivot[0], -pivot[1], -pivot[2]]}>{tx(content)}</group></group></group>;
 }
 
 /** Puts the camera on a named view and keeps the orbit centre on the cabinet. */
@@ -98,14 +99,14 @@ function MeasureView({ m, center }: { m: Measure; center: V3 }) {
   return <>
     <Line points={[a, b]} color="#dc2626" lineWidth={2} depthTest={false} renderOrder={5} />
     {[a, b].map((p, i) => <mesh key={i} position={p} renderOrder={5}><sphereGeometry args={[0.006, 12, 12]} /><meshBasicMaterial color="#dc2626" depthTest={false} /></mesh>)}
-    <Tag at={[(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2]} tone="#dc2626">{Math.round(len * 10) / 10} mm{parts.length > 1 ? ` · ${parts.join(" · ")}` : ""}</Tag>
+    <Tag at={[(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2]} tone="#dc2626">{Math.round(len * 10) / 10} {tr("mm")}{parts.length > 1 ? ` · ${parts.join(" · ")}` : ""}</Tag>
   </>;
 }
 function Dimensions({ dims, center }: { dims: PreviewProps["dims"]; center: V3 }) {
   const o = 70, { w, h, d } = dims, lines: [V3, V3, string][] = [
     [[0, -o, d + o], [w, -o, d + o], `B ${Math.round(w)}`], [[-o, 0, d + o], [-o, h, d + o], `H ${Math.round(h)}`], [[w + o, -o, 0], [w + o, -o, d], `D ${Math.round(d)}`],
   ];
-  return <>{lines.map(([a, b, text]) => { const p = mm(a, center), q = mm(b, center); return <group key={text}><Line points={[p, q]} color="#111827" lineWidth={1.5} /><Tag at={[(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2]}>{text}</Tag></group>; })}</>;
+  return <>{lines.map(([a, b, text]) => { const p = mm(a, center), q = mm(b, center); return <group key={text}><Line points={[p, q]} color="#111827" lineWidth={1.5} /><Tag at={[(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2]}>{tx(text)}</Tag></group>; })}</>;
 }
 
 export default function CabinetPreview(p: PreviewProps) {

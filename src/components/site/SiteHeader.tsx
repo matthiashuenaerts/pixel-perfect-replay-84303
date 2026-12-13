@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import { Link } from "@tanstack/react-router";
 import { Logo } from "./Logo";
 import { LocaleSwitch } from "./LocaleSwitch";
@@ -12,7 +13,7 @@ export function SiteHeader() {
   return (
     <header className="sticky top-0 z-30 border-b border-border/60 bg-background/85 backdrop-blur-md">
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-5">
-        <Link to="/" aria-label="KitchenFlow home"><Logo /></Link>
+        <Link to="/" aria-label={tr("KitchenFlow home")}><Logo /></Link>
         <nav className="hidden items-center gap-7 md:flex">
           <Link to="/features" className={link} activeProps={{ className: "text-foreground" }}>{t("nav.features")}</Link>
           <Link to="/pricing" className={link} activeProps={{ className: "text-foreground" }}>{t("nav.pricing")}</Link>

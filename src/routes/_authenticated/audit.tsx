@@ -1,3 +1,4 @@
+import { tr, tx } from "@/lib/i18n";
 import { pageMeta } from "@/lib/seo";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -8,7 +9,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useActiveOrg } from "@/lib/org";
 
 export const Route = createFileRoute("/_authenticated/audit")({
-  head: () => ({ meta: [...pageMeta("Audit log", "Review organization actions and saved project activity in KitchenFlow.")] }),
+  head: () => ({ meta: [...pageMeta(tr("Audit log"), tr("Review organization actions and saved project activity in KitchenFlow."))] }),
   component: Audit,
 });
 
@@ -27,24 +28,24 @@ function Audit() {
   if (!org) return null;
   return (
     <>
-      <PageHeader title="Audit log" description="Sensitive actions in this organization (latest 200)." />
+      <PageHeader title={tr("Audit log")} description={tr("Sensitive actions in this organization (latest 200).")} />
       {!allowed ? (
-        <p className="text-muted-foreground">You don't have access to the audit log.</p>
+        <p className="text-muted-foreground">{tr("You don't have access to the audit log.")}</p>
       ) : (
         <Card>
           <Table>
-            <TableHeader><TableRow><TableHead>When</TableHead><TableHead>Action</TableHead><TableHead>Details</TableHead></TableRow></TableHeader>
+            <TableHeader><TableRow><TableHead>{tr("When")}</TableHead><TableHead>{tr("Action")}</TableHead><TableHead>{tr("Details")}</TableHead></TableRow></TableHeader>
             <TableBody>
               {log.data?.map((a) => (
                 <TableRow key={a.id}>
                   <TableCell className="whitespace-nowrap text-muted-foreground">{new Date(a.created_at).toLocaleString()}</TableCell>
-                  <TableCell>{a.action}</TableCell>
+                  <TableCell>{tx(a.action)}</TableCell>
                   <TableCell className="max-w-md truncate font-mono text-xs">{JSON.stringify(a.details)}</TableCell>
                 </TableRow>
               ))}
             </TableBody>
           </Table>
-          {log.data?.length === 0 && <p className="p-6 text-sm text-muted-foreground">No activity yet.</p>}
+          {log.data?.length === 0 && <p className="p-6 text-sm text-muted-foreground">{tr("No activity yet.")}</p>}
         </Card>
       )}
     </>

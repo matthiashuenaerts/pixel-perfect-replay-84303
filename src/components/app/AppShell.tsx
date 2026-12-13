@@ -1,3 +1,4 @@
+import { tr, tx } from "@/lib/i18n";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
@@ -10,6 +11,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Logo } from "@/components/site/Logo";
+import { LocaleSwitch } from "@/components/site/LocaleSwitch";
 import { supabase } from "@/integrations/supabase/client";
 import { setActiveOrgId, useActiveOrg } from "@/lib/org";
 import type { Permission } from "@/lib/permissions";
@@ -17,21 +19,21 @@ import type { Permission } from "@/lib/permissions";
 type NavTo = "/projects" | "/dashboard" | "/settings" | "/team" | "/permissions" | "/audit" | "/library" | "/materials" | "/hardware" | "/labor" | "/suppliers" | "/margins" | "/simulator";
 type NavItem = { to: NavTo; label: string; icon: typeof Users; perm?: Permission };
 const LIB_NAV: NavItem[] = [
-  { to: "/library", label: "Cabinets & accessories", icon: Library },
-  { to: "/materials", label: "Materials", icon: Layers },
-  { to: "/hardware", label: "Hardware", icon: Wrench, perm: "costs.view" },
-  { to: "/labor", label: "Labour", icon: Hammer, perm: "costs.view" },
-  { to: "/suppliers", label: "Suppliers", icon: Truck },
-  { to: "/margins", label: "Margins", icon: Percent, perm: "costs.view" },
-  { to: "/simulator", label: "Cost simulation", icon: LineChart, perm: "costs.view" },
+  { to: "/library", get label() { return tr("Cabinets & accessories"); }, icon: Library },
+  { to: "/materials", get label() { return tr("Materials"); }, icon: Layers },
+  { to: "/hardware", get label() { return tr("Hardware"); }, icon: Wrench, perm: "costs.view" },
+  { to: "/labor", get label() { return tr("Labour"); }, icon: Hammer, perm: "costs.view" },
+  { to: "/suppliers", get label() { return tr("Suppliers"); }, icon: Truck },
+  { to: "/margins", get label() { return tr("Margins"); }, icon: Percent, perm: "costs.view" },
+  { to: "/simulator", get label() { return tr("Cost simulation"); }, icon: LineChart, perm: "costs.view" },
 ];
 const NAV: NavItem[] = [
-  { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { to: "/projects", label: "Projects", icon: FolderOpen },
-  { to: "/settings", label: "Organization", icon: Building2 },
-  { to: "/team", label: "Team", icon: Users },
-  { to: "/permissions", label: "Permissions", icon: ShieldCheck },
-  { to: "/audit", label: "Audit log", icon: ScrollText, perm: "audit.view" },
+  { to: "/dashboard", get label() { return tr("Dashboard"); }, icon: LayoutDashboard },
+  { to: "/projects", get label() { return tr("Projects"); }, icon: FolderOpen },
+  { to: "/settings", get label() { return tr("Organization"); }, icon: Building2 },
+  { to: "/team", get label() { return tr("Team"); }, icon: Users },
+  { to: "/permissions", get label() { return tr("Permissions"); }, icon: ShieldCheck },
+  { to: "/audit", get label() { return tr("Audit log"); }, icon: ScrollText, perm: "audit.view" },
 ];
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -68,33 +70,33 @@ export function AppShell({ children }: { children: ReactNode }) {
           <Link to="/dashboard" className="px-1"><Logo /></Link>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="outline" className="w-full justify-between" aria-label="Switch organization">
-                <span className="truncate">{org?.name ?? (isLoading ? "Loading…" : "No organization")}</span>
+              <Button variant="outline" className="w-full justify-between" aria-label={tr("Switch organization")}>
+                <span className="truncate">{tx(org?.name) ?? (isLoading ? tr("Loading…") : tr("No organization"))}</span>
                 <ChevronsUpDown className="opacity-60" />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="w-60">
-              <DropdownMenuLabel>Organizations</DropdownMenuLabel>
+              <DropdownMenuLabel>{tr("Organizations")}</DropdownMenuLabel>
               {orgs.map((o) => (
                 <DropdownMenuItem key={o.id} onSelect={() => setActiveOrgId(o.id)}>
-                  <span className="flex-1 truncate">{o.name}</span>
+                  <span className="flex-1 truncate">{tx(o.name)}</span>
                   {o.id === org?.id && <Check />}
                 </DropdownMenuItem>
               ))}
               <DropdownMenuSeparator />
-              <DropdownMenuItem onSelect={() => navigate({ to: "/onboarding" })}><Plus /> New organization</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => navigate({ to: "/onboarding" })}><Plus /> {tr("New organization")}</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         </SidebarHeader>
         <SidebarContent>
           <SidebarGroup>
-            <SidebarGroupLabel>Library & pricing</SidebarGroupLabel>
+            <SidebarGroupLabel>{tr("Library & pricing")}</SidebarGroupLabel>
             <SidebarGroupContent>
               <SidebarMenu>
                 {LIB_NAV.filter((n) => !n.perm || can(n.perm)).map((n) => (
                   <SidebarMenuItem key={n.to}>
                     <SidebarMenuButton asChild isActive={pathname === n.to || pathname.startsWith(n.to + "/")}>
-                      <Link to={n.to}><n.icon /> <span>{n.label}</span></Link>
+                      <Link to={n.to}><n.icon /> <span>{tx(n.label)}</span></Link>
                     </SidebarMenuButton>
                   </SidebarMenuItem>
                 ))}
@@ -102,13 +104,13 @@ export function AppShell({ children }: { children: ReactNode }) {
             </SidebarGroupContent>
           </SidebarGroup>
           <SidebarGroup>
-            <SidebarGroupLabel>Workspace</SidebarGroupLabel>
+            <SidebarGroupLabel>{tr("Workspace")}</SidebarGroupLabel>
             <SidebarGroupContent>
               <SidebarMenu>
                 {NAV.filter((n) => !n.perm || can(n.perm)).map((n) => (
                   <SidebarMenuItem key={n.to}>
                     <SidebarMenuButton asChild isActive={pathname === n.to}>
-                      <Link to={n.to}><n.icon /> <span>{n.label}</span></Link>
+                      <Link to={n.to}><n.icon /> <span>{tx(n.label)}</span></Link>
                     </SidebarMenuButton>
                   </SidebarMenuItem>
                 ))}
@@ -117,15 +119,16 @@ export function AppShell({ children }: { children: ReactNode }) {
           </SidebarGroup>
         </SidebarContent>
         <SidebarFooter>
+          <div className="px-2"><LocaleSwitch /></div>
           <SidebarMenu>
             <SidebarMenuItem>
-              <SidebarMenuButton asChild isActive={pathname === "/account"}><Link to="/account"><UserRound /> <span>Account</span></Link></SidebarMenuButton>
+              <SidebarMenuButton asChild isActive={pathname === "/account"}><Link to="/account"><UserRound /> <span>{tr("Account")}</span></Link></SidebarMenuButton>
             </SidebarMenuItem>
             <SidebarMenuItem>
-              <SidebarMenuButton onClick={toggleTheme}>{dark ? <Sun /> : <Moon />} <span>{dark ? "Light mode" : "Dark mode"}</span></SidebarMenuButton>
+              <SidebarMenuButton onClick={toggleTheme}>{dark ? <Sun /> : <Moon />} <span>{dark ? tr("Light mode") : tr("Dark mode")}</span></SidebarMenuButton>
             </SidebarMenuItem>
             <SidebarMenuItem>
-              <SidebarMenuButton onClick={signOut}><LogOut /> <span>Log out</span></SidebarMenuButton>
+              <SidebarMenuButton onClick={signOut}><LogOut /> <span>{tr("Log out")}</span></SidebarMenuButton>
             </SidebarMenuItem>
           </SidebarMenu>
         </SidebarFooter>
@@ -133,7 +136,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <SidebarInset>
         <header className="flex h-14 items-center gap-3 border-b border-border px-4">
           <SidebarTrigger />
-          {org && <span className="truncate text-sm text-muted-foreground">{org.name} · <span className="capitalize">{org.role}</span></span>}
+          {org && <span className="truncate text-sm text-muted-foreground">{tx(org.name)} · <span className="capitalize">{tr(org.role)}</span></span>}
         </header>
         <div className={pathname.startsWith("/projects/") ? "w-full min-w-0 p-3 sm:p-4" : "mx-auto w-full max-w-6xl p-4 sm:p-6"}>{isLoading ? <Skeleton className="h-40 w-full" /> : children}</div>
       </SidebarInset>
@@ -145,8 +148,8 @@ export function PageHeader({ title, description, children }: { title: string; de
   return (
     <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
       <div className="min-w-0">
-        <h1 className="break-words text-3xl font-medium">{title}</h1>
-        {description && <p className="mt-1 text-sm text-muted-foreground">{description}</p>}
+        <h1 className="break-words text-3xl font-medium">{tx(title)}</h1>
+        {description && <p className="mt-1 text-sm text-muted-foreground">{tx(description)}</p>}
       </div>
       {children}
     </div>

@@ -1,3 +1,4 @@
+import { tr, tx } from "@/lib/i18n";
 import { Component, Suspense, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { Environment, Html, Lightformer, Line, useGLTF } from "@react-three/drei";
@@ -181,7 +182,7 @@ function MeasureLine({ a, b, live = false }: { a: [number, number, number]; b: [
   if (length < 0.0005) return null;
   const c1: [number, number, number] = [b[0], a[1], a[2]], c2: [number, number, number] = [b[0], a[1], b[2]];
   const skew = [b[0] - a[0], b[1] - a[1], b[2] - a[2]].filter((v) => Math.abs(v) > 0.0005).length > 1;
-  const tag = (at: [number, number, number], text: string, strong: boolean) => <Html position={at} center zIndexRange={[30, 0]} style={{ pointerEvents: "none" }}><div className={strong ? "whitespace-nowrap rounded-md bg-foreground px-1.5 py-0.5 font-mono text-[11px] font-semibold text-background shadow" : "whitespace-nowrap rounded bg-background/90 px-1 font-mono text-[9px] text-foreground shadow-sm"}>{text}</div></Html>;
+  const tag = (at: [number, number, number], text: string, strong: boolean) => <Html position={at} center zIndexRange={[30, 0]} style={{ pointerEvents: "none" }}><div className={strong ? "whitespace-nowrap rounded-md bg-foreground px-1.5 py-0.5 font-mono text-[11px] font-semibold text-background shadow" : "whitespace-nowrap rounded bg-background/90 px-1 font-mono text-[9px] text-foreground shadow-sm"}>{tx(text)}</div></Html>;
   const mid = (p: [number, number, number], q: [number, number, number]): [number, number, number] => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2];
   return <group userData={{ helper: true }}>
     <MeasureMarker point={a} color="#f97316" pixels={10} /><MeasureMarker point={b} color="#f97316" pixels={10} />
@@ -260,9 +261,9 @@ function Moving({ mover, open, mats, cabinetId, cabinetCenter, explodeFactor = 0
     {mover.parts.map((p) => <PartMesh key={p.id} part={p} mats={mats} cabinetId={cabinetId} cabinetCenter={cabinetCenter} explodeFactor={explodeFactor} editable={editable} selected={selectedComponent === p.id} measureMode={measureMode} movePickMode={movePickMode} sectionView={sectionView} wireframeMode={wireframeMode} axisLocks={axisLocks} onSelect={onSelectComponent} onMove={onMoveComponent} onCommit={onCommitComponent} onMeasurePoint={onMeasurePoint} onMoveGrabPoint={onMoveGrabPoint} />)}
     {mover.children.map((c) => <Moving key={c.id} mover={c} open={open} mats={mats} cabinetId={cabinetId} cabinetCenter={cabinetCenter} explodeFactor={explodeFactor} editable={editable} selectedComponent={selectedComponent} measureMode={measureMode} movePickMode={movePickMode} sectionView={sectionView} wireframeMode={wireframeMode} axisLocks={axisLocks} onSelectComponent={onSelectComponent} onMoveComponent={onMoveComponent} onCommitComponent={onCommitComponent} onMeasurePoint={onMeasurePoint} onMoveGrabPoint={onMoveGrabPoint} />)}
   </>;
-  if (m.type === "slide") return <group ref={ref}>{content}</group>;
+  if (m.type === "slide") return <group ref={ref}>{tx(content)}</group>;
   const pivot: [number, number, number] = [m.pivot[0] / 1000, m.pivot[1] / 1000, m.pivot[2] / 1000];
-  return <group position={pivot}><group ref={ref}><group position={[-pivot[0], -pivot[1], -pivot[2]]}>{content}</group></group></group>;
+  return <group position={pivot}><group ref={ref}><group position={[-pivot[0], -pivot[1], -pivot[2]]}>{tx(content)}</group></group></group>;
 }
 
 function Cabinet({ item, scene, room, materials, urls, palette, selected, editable, onSelect, onDraft, onCommit, open, isolatedItemId, selectedComponent, exploded, measureMode, moveSelectMode, movePickMode, moveTargetMode, sectionView, wireframeMode, axisLocks, onMeasurePoint, onMoveGrabPoint, onMoveTargetPoint, onMoveItemSelected, onSelectComponent, onMoveComponent, onCommitComponent, onIsolate, onOpenSelected, onCloseSelected, onShowProperties }: SceneProps & { item: Placed }) {
@@ -340,10 +341,10 @@ function Cabinet({ item, scene, room, materials, urls, palette, selected, editab
       {mount !== "floor" && mount !== "tall" && <Handle arrow position={[w / 2, h + 0.22, d / 2]} axis={[0, 1, 0]} color={palette.handle} onStart={start} onMove={lift} onEnd={onCommit} />}
     </>}
     {single && editable && !measureMode && !moveSelectMode && !movePickMode && !moveTargetMode && !isolatedItemId && <Html position={[w / 2, h / 2, d / 2]} center zIndexRange={[30, 0]}><div className="flex items-center gap-1 rounded-xl border border-border/70 bg-background/95 p-1 shadow-xl backdrop-blur" onPointerDown={(event) => event.stopPropagation()}>
-      <Button type="button" size="icon" variant="ghost" className="size-8" title="Open cabinet" aria-label="Open cabinet" onClick={(event) => { event.stopPropagation(); onOpenSelected?.(); }}><DoorOpen className="size-4" /></Button>
-      <Button type="button" size="icon" variant="ghost" className="size-8" title="Close cabinet" aria-label="Close cabinet" onClick={(event) => { event.stopPropagation(); onCloseSelected?.(); }}><DoorClosed className="size-4" /></Button>
-      <Button type="button" size="icon" variant="ghost" className="size-8" title="Show properties" aria-label="Show properties" onClick={(event) => { event.stopPropagation(); onShowProperties?.(); }}><SlidersHorizontal className="size-4" /></Button>
-      <Button type="button" size="icon" variant="ghost" className="size-8" title="Edit cabinet" aria-label="Edit cabinet" onClick={(event) => { event.stopPropagation(); onIsolate?.(item.id); }}><Pencil className="size-4" /></Button>
+      <Button type="button" size="icon" variant="ghost" className="size-8" title={tr("Open cabinet")} aria-label={tr("Open cabinet")} onClick={(event) => { event.stopPropagation(); onOpenSelected?.(); }}><DoorOpen className="size-4" /></Button>
+      <Button type="button" size="icon" variant="ghost" className="size-8" title={tr("Close cabinet")} aria-label={tr("Close cabinet")} onClick={(event) => { event.stopPropagation(); onCloseSelected?.(); }}><DoorClosed className="size-4" /></Button>
+      <Button type="button" size="icon" variant="ghost" className="size-8" title={tr("Show properties")} aria-label={tr("Show properties")} onClick={(event) => { event.stopPropagation(); onShowProperties?.(); }}><SlidersHorizontal className="size-4" /></Button>
+      <Button type="button" size="icon" variant="ghost" className="size-8" title={tr("Edit cabinet")} aria-label={tr("Edit cabinet")} onClick={(event) => { event.stopPropagation(); onIsolate?.(item.id); }}><Pencil className="size-4" /></Button>
     </div></Html>}
   </group>;
 }
@@ -388,45 +389,45 @@ function WallPiece({ x, y, w, h, thick, kind, color, wireframeMode = false }: { 
 function WindowUnit({ fw, fh, thick, low, trim, glass, metal }: { fw: number; fh: number; thick: number; low: boolean; trim: React.ReactNode; glass: React.ReactNode; metal: React.ReactNode }) {
   const sashes = fw > 1.2 ? 2 : 1, sw = (fw - 0.1 - (sashes - 1) * 0.05) / sashes;
   return <>
-    {[-1, 1].map((s) => <mesh key={`j${s}`} position={[s * (fw / 2 - 0.025), 0, 0]} castShadow><boxGeometry args={[0.05, fh, 0.075]} />{trim}</mesh>)}
-    {[-1, 1].map((s) => <mesh key={`r${s}`} position={[0, s * (fh / 2 - 0.025), 0]} castShadow><boxGeometry args={[fw, 0.05, 0.075]} />{trim}</mesh>)}
-    {sashes === 2 && <mesh castShadow><boxGeometry args={[0.05, fh - 0.1, 0.075]} />{trim}</mesh>}
+    {[-1, 1].map((s) => <mesh key={`j${s}`} position={[s * (fw / 2 - 0.025), 0, 0]} castShadow><boxGeometry args={[0.05, fh, 0.075]} />{tx(trim)}</mesh>)}
+    {[-1, 1].map((s) => <mesh key={`r${s}`} position={[0, s * (fh / 2 - 0.025), 0]} castShadow><boxGeometry args={[fw, 0.05, 0.075]} />{tx(trim)}</mesh>)}
+    {sashes === 2 && <mesh castShadow><boxGeometry args={[0.05, fh - 0.1, 0.075]} />{tx(trim)}</mesh>}
     {Array.from({ length: sashes }, (_, i) => {
       const cx = sashes === 1 ? 0 : (i === 0 ? -1 : 1) * (sw / 2 + 0.025), sh = fh - 0.1, inner = sashes === 1 ? 1 : i === 0 ? 1 : -1;
       return <group key={i} position={[cx, 0, 0]}>
-        {[-1, 1].map((s) => <mesh key={`a${s}`} position={[s * (sw / 2 - 0.022), 0, 0]} castShadow><boxGeometry args={[0.044, sh, 0.056]} />{trim}</mesh>)}
-        {[-1, 1].map((s) => <mesh key={`b${s}`} position={[0, s * (sh / 2 - 0.022), 0]} castShadow><boxGeometry args={[sw - 0.088, 0.044, 0.056]} />{trim}</mesh>)}
-        {[-0.01, 0.01].map((z) => <mesh key={z} position={[0, 0, z]}><boxGeometry args={[sw - 0.086, sh - 0.086, 0.004]} />{glass}</mesh>)}
+        {[-1, 1].map((s) => <mesh key={`a${s}`} position={[s * (sw / 2 - 0.022), 0, 0]} castShadow><boxGeometry args={[0.044, sh, 0.056]} />{tx(trim)}</mesh>)}
+        {[-1, 1].map((s) => <mesh key={`b${s}`} position={[0, s * (sh / 2 - 0.022), 0]} castShadow><boxGeometry args={[sw - 0.088, 0.044, 0.056]} />{tx(trim)}</mesh>)}
+        {[-0.01, 0.01].map((z) => <mesh key={z} position={[0, 0, z]}><boxGeometry args={[sw - 0.086, sh - 0.086, 0.004]} />{tx(glass)}</mesh>)}
         {[-1, 1].map((s) => <group key={`h${s}`} position={[inner * (sw / 2 - 0.022), 0, s * 0.034]}>
-          <mesh><boxGeometry args={[0.026, 0.07, 0.012]} />{metal}</mesh>
-          <mesh position={[0, -0.05, s * 0.016]}><boxGeometry args={[0.016, 0.12, 0.014]} />{metal}</mesh>
+          <mesh><boxGeometry args={[0.026, 0.07, 0.012]} />{tx(metal)}</mesh>
+          <mesh position={[0, -0.05, s * 0.016]}><boxGeometry args={[0.016, 0.12, 0.014]} />{tx(metal)}</mesh>
         </group>)}
       </group>;
     })}
-    {!low && [-1, 1].map((s) => <mesh key={`s${s}`} position={[0, -fh / 2 - 0.016, s * (thick / 2 + 0.03)]} castShadow receiveShadow><boxGeometry args={[fw + 0.1, 0.032, 0.11]} />{trim}</mesh>)}
+    {!low && [-1, 1].map((s) => <mesh key={`s${s}`} position={[0, -fh / 2 - 0.016, s * (thick / 2 + 0.03)]} castShadow receiveShadow><boxGeometry args={[fw + 0.1, 0.032, 0.11]} />{tx(trim)}</mesh>)}
   </>;
 }
 
 function DoorUnit({ fw, fh, thick, trim, metal }: { fw: number; fh: number; thick: number; trim: React.ReactNode; metal: React.ReactNode }) {
   const lw = fw - 0.07, lh = fh - 0.04, handleY = 1.02 - fh / 2;
   return <>
-    {[-1, 1].map((s) => <mesh key={`l${s}`} position={[s * (fw / 2 - 0.015), 0, 0]} castShadow><boxGeometry args={[0.03, fh, thick + 0.004]} />{trim}</mesh>)}
-    <mesh position={[0, fh / 2 - 0.015, 0]} castShadow><boxGeometry args={[fw, 0.03, thick + 0.004]} />{trim}</mesh>
+    {[-1, 1].map((s) => <mesh key={`l${s}`} position={[s * (fw / 2 - 0.015), 0, 0]} castShadow><boxGeometry args={[0.03, fh, thick + 0.004]} />{tx(trim)}</mesh>)}
+    <mesh position={[0, fh / 2 - 0.015, 0]} castShadow><boxGeometry args={[fw, 0.03, thick + 0.004]} />{tx(trim)}</mesh>
     {[-1, 1].flatMap((side) => [
-      ...[-1, 1].map((s) => <mesh key={`a${side}${s}`} position={[s * (fw / 2 + 0.02), 0.035, side * (thick / 2 + 0.008)]} castShadow><boxGeometry args={[0.075, fh + 0.07, 0.016]} />{trim}</mesh>),
-      <mesh key={`t${side}`} position={[0, fh / 2 + 0.035, side * (thick / 2 + 0.008)]} castShadow><boxGeometry args={[fw + 0.115, 0.075, 0.016]} />{trim}</mesh>,
+      ...[-1, 1].map((s) => <mesh key={`a${side}${s}`} position={[s * (fw / 2 + 0.02), 0.035, side * (thick / 2 + 0.008)]} castShadow><boxGeometry args={[0.075, fh + 0.07, 0.016]} />{tx(trim)}</mesh>),
+      <mesh key={`t${side}`} position={[0, fh / 2 + 0.035, side * (thick / 2 + 0.008)]} castShadow><boxGeometry args={[fw + 0.115, 0.075, 0.016]} />{tx(trim)}</mesh>,
     ])}
-    <mesh position={[0, -0.02, 0]} castShadow receiveShadow><boxGeometry args={[lw, lh, 0.04]} />{trim}</mesh>
+    <mesh position={[0, -0.02, 0]} castShadow receiveShadow><boxGeometry args={[lw, lh, 0.04]} />{tx(trim)}</mesh>
     {[-1, 1].flatMap((side) => [
-      <mesh key={`u${side}`} position={[0, lh * 0.2 - 0.02, side * 0.023]} castShadow><boxGeometry args={[lw - 0.24, lh * 0.46, 0.008]} />{trim}</mesh>,
-      <mesh key={`d${side}`} position={[0, -lh * 0.28 - 0.02, side * 0.023]} castShadow><boxGeometry args={[lw - 0.24, lh * 0.3, 0.008]} />{trim}</mesh>,
+      <mesh key={`u${side}`} position={[0, lh * 0.2 - 0.02, side * 0.023]} castShadow><boxGeometry args={[lw - 0.24, lh * 0.46, 0.008]} />{tx(trim)}</mesh>,
+      <mesh key={`d${side}`} position={[0, -lh * 0.28 - 0.02, side * 0.023]} castShadow><boxGeometry args={[lw - 0.24, lh * 0.3, 0.008]} />{tx(trim)}</mesh>,
       <group key={`h${side}`} position={[lw / 2 - 0.075, handleY, side * 0.02]}>
-        <mesh position={[0, 0, side * 0.006]} rotation-x={Math.PI / 2}><cylinderGeometry args={[0.026, 0.026, 0.01, 24]} />{metal}</mesh>
-        <mesh position={[0, 0, side * 0.03]} rotation-x={Math.PI / 2}><cylinderGeometry args={[0.009, 0.009, 0.045, 12]} />{metal}</mesh>
-        <mesh position={[-0.055, 0, side * 0.05]} castShadow><boxGeometry args={[0.13, 0.018, 0.016]} />{metal}</mesh>
+        <mesh position={[0, 0, side * 0.006]} rotation-x={Math.PI / 2}><cylinderGeometry args={[0.026, 0.026, 0.01, 24]} />{tx(metal)}</mesh>
+        <mesh position={[0, 0, side * 0.03]} rotation-x={Math.PI / 2}><cylinderGeometry args={[0.009, 0.009, 0.045, 12]} />{tx(metal)}</mesh>
+        <mesh position={[-0.055, 0, side * 0.05]} castShadow><boxGeometry args={[0.13, 0.018, 0.016]} />{tx(metal)}</mesh>
       </group>,
     ])}
-    {[-lh / 2 + 0.2, 0, lh / 2 - 0.2].map((y) => <mesh key={y} position={[-lw / 2 - 0.004, y - 0.02, 0.024]}><cylinderGeometry args={[0.007, 0.007, 0.09, 10]} />{metal}</mesh>)}
+    {[-lh / 2 + 0.2, 0, lh / 2 - 0.2].map((y) => <mesh key={y} position={[-lw / 2 - 0.004, y - 0.02, 0.024]}><cylinderGeometry args={[0.007, 0.007, 0.09, 10]} />{tx(metal)}</mesh>)}
   </>;
 }
 
@@ -464,7 +465,7 @@ function Walls({ room, scene, palette, wireframeMode = false, parallelView = fal
     if (floor < length) skirting.push({ x: (length + floor) / 2, w: length - floor });
     return <group key={wall.id} ref={(g) => { groups.current[i] = g; }} position={[wall.a.x / 1000, 0, wall.a.y / 1000]} rotation-y={-Math.atan2(wall.b.y - wall.a.y, wall.b.x - wall.a.x)}>
       {segments.filter((s) => s.w > 0 && s.h > 0).map((s, j) => <WallPiece key={j} {...s} thick={thick} kind={kind} color={color} wireframeMode={wireframeMode} />)}
-      {skirting.filter((s) => s.w > 0.02).flatMap((s, j) => [-1, 1].map((side) => <mesh key={`k${j}${side}`} position={[s.x, 0.045, side * (thick / 2 + 0.007)]} castShadow receiveShadow><boxGeometry args={[s.w, 0.09, 0.014]} />{trim}</mesh>))}
+      {skirting.filter((s) => s.w > 0.02).flatMap((s, j) => [-1, 1].map((side) => <mesh key={`k${j}${side}`} position={[s.x, 0.045, side * (thick / 2 + 0.007)]} castShadow receiveShadow><boxGeometry args={[s.w, 0.09, 0.014]} />{tx(trim)}</mesh>))}
       {openings.filter((f) => f.kind !== "opening").map((f) => {
         const fw = f.width / 1000, fh = Math.min(height - f.sill / 1000, f.height / 1000);
         return <group key={f.id} position={[f.offset + fw / 2, f.sill / 1000 + fh / 2, 0]}>
@@ -511,7 +512,7 @@ function MissingDecor({ entry }: { entry: DecorEntry }) {
       : entry.category === "Lighting"
         ? <sphereGeometry args={[height * 0.28, 16, 12]} />
         : <cylinderGeometry args={[height * 0.18, height * 0.24, height, 16]} />;
-  return <mesh position={[0, (entry.hang ? -1 : 1) * height / 2, 0]} castShadow receiveShadow>{geometry}<meshStandardMaterial color={color} roughness={0.7} /></mesh>;
+  return <mesh position={[0, (entry.hang ? -1 : 1) * height / 2, 0]} castShadow receiveShadow>{tx(geometry)}<meshStandardMaterial color={color} roughness={0.7} /></mesh>;
 }
 
 function Decoration({ decor, scene, room, palette, selected, editable, onSelect, onDraft, onCommit, measureMode, moveTargetMode, axisLocks, onMeasurePoint, onMoveTargetPoint }: Omit<SceneProps, "materials" | "urls"> & { decor: Decor }) {
@@ -643,7 +644,7 @@ export function RoomScene(props: SceneProps) {
     <ambientLight intensity={outside.hdr ? (evening ? 0.12 : closed ? 0.3 : 0.2) : evening ? 0.28 : closed ? 0.7 : 0.5} />
     <hemisphereLight args={[palette.sky, appearance.floorColor, outside.hdr ? (evening ? 0.15 : 0.3) : evening ? 0.3 : 0.6]} />
     <directionalLight position={[center[0] + 6 * Math.cos(angle), evening ? 2.2 : 5, center[2] + 6 * Math.sin(angle)]} target-position={center} intensity={(evening ? 0.6 : 3) * appearance.intensity} color={evening ? "#ffb27a" : palette.light} castShadow shadow-mapSize={[4096, 4096]} shadow-camera-left={-reach} shadow-camera-right={reach} shadow-camera-top={reach} shadow-camera-bottom={-reach} shadow-camera-near={0.5} shadow-camera-far={30} shadow-bias={-0.0003} shadow-normalBias={0.03} shadow-radius={3} />
-    {outside.hdr ? <SceneAssetErrorBoundary key={outside.hdr} fallback={proceduralEnvironment}><Suspense fallback={null}><Environment files={outside.hdr} environmentIntensity={(evening ? 0.5 : studio ? 0.9 : 0.7) * Math.min(2, appearance.intensity)} /></Suspense></SceneAssetErrorBoundary> : proceduralEnvironment}
+    {outside.hdr ? <SceneAssetErrorBoundary key={outside.hdr} fallback={proceduralEnvironment}><Suspense fallback={null}><Environment files={outside.hdr} environmentIntensity={(evening ? 0.5 : studio ? 0.9 : 0.7) * Math.min(2, appearance.intensity)} /></Suspense></SceneAssetErrorBoundary> : tx(proceduralEnvironment)}
     {!props.isolatedItemId && !backdrop && <mesh rotation-x={-Math.PI / 2} position={[center[0], -0.02, center[2]]} receiveShadow raycast={() => null}><circleGeometry args={[40, 48]} />{studio ? <meshStandardMaterial color={palette.wall} roughness={1} /> : <meshStandardMaterial map={lawn} roughness={1} />}</mesh>}
     {!props.isolatedItemId && <mesh rotation-x={-Math.PI / 2} receiveShadow onClick={(e: ThreeEvent<MouseEvent>) => { if (!props.measureMode) return; e.stopPropagation(); props.onMeasurePoint?.(e.point.toArray() as [number, number, number]); }}><shapeGeometry args={[shape]} />{wireframeMode ? <meshBasicMaterial color="#2dd4bf" wireframe /> : floorPhoto
       ? <meshStandardMaterial key={`photo-${appearance.floor}`} color={appearance.floorColor} map={floorPhoto.map} normalMap={floorPhoto.normalMap} normalScale={[0.6, 0.6]} roughnessMap={floorPhoto.roughnessMap} roughness={FLOOR_GLOSS[appearance.floor]} envMapIntensity={appearance.floor === "marble" ? 1.2 : 0.8} />

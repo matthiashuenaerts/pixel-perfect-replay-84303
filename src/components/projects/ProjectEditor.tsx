@@ -1,3 +1,4 @@
+import { tr, tx } from "@/lib/i18n";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -170,7 +171,7 @@ export function ProjectEditor({ project }: { project: Project }) {
       const prepared = { ...next, items: syncItemAttachments(sceneRef.current.items, next.items) };
       const valid = sceneSchema.safeParse(prepared);
       if (!valid.success) {
-        toast.error("Invalid room values. Dimensions must be positive.");
+        toast.error(tr("Invalid room values. Dimensions must be positive."));
         return;
       }
       setUndo((stack) => [...stack, sceneRef.current].slice(-100));
@@ -214,7 +215,7 @@ export function ProjectEditor({ project }: { project: Project }) {
       void qc.invalidateQueries({ queryKey: ["projects"] });
       void qc.invalidateQueries({ queryKey: ["project-versions", project.id] });
     } catch (e) {
-      setSaveError(e instanceof Error ? e.message : "Could not save project");
+      setSaveError(e instanceof Error ? e.message : tr("Could not save project"));
     } finally {
       savingRef.current = false;
       setSaving(false);
@@ -350,9 +351,7 @@ export function ProjectEditor({ project }: { project: Project }) {
   });
   if (!org || org.id !== project.organization_id)
     return (
-      <div className="p-8 text-muted-foreground">
-        Switch to this project’s organization to open it.
-      </div>
+      <div className="p-8 text-muted-foreground">{tr("Switch to this project’s organization to open it.")}</div>
     );
   if (!room) return null;
   const activeItems = scene.items.filter((i) => i.roomId === room.id);
@@ -415,7 +414,7 @@ export function ProjectEditor({ project }: { project: Project }) {
       .filter((i) => i.mount === mount && i.height_mm >= 300 && i.width_mm >= 250)
       .sort((a, b) => Math.abs(a.width_mm - width) - Math.abs(b.width_mm - width))[0];
     if (!base) {
-      toast.error("Voeg eerst een kast van deze soort toe aan de bibliotheek.");
+      toast.error(tr("Voeg eerst een kast van deze soort toe aan de bibliotheek."));
       return null;
     }
     const same = keep && keep.mount === mount ? keep : undefined;
@@ -495,7 +494,7 @@ export function ProjectEditor({ project }: { project: Project }) {
       (i) => i.mount === "floor" && i.door_count === 1 && i.drawer_count === 0,
     );
     if (!base) {
-      toast.error("No base cabinet is available");
+      toast.error(tr("No base cabinet is available"));
       return;
     }
     const b = bounds(room),
@@ -543,18 +542,18 @@ export function ProjectEditor({ project }: { project: Project }) {
         0,
       );
     if (!added.length) {
-      toast.error("The room is too small for this cabinet");
+      toast.error(tr("The room is too small for this cabinet"));
       return;
     }
     commit({ ...scene, items: [...scene.items, ...added] });
     setSelected(added.map((i) => i.id));
-    toast.success(`${added.length} cabinets placed`);
+    toast.success(tr`${added.length} cabinets placed`);
   }
   function worktops(mode: "auto" | "piece" = "auto") {
     if (!room) return;
     const source = library.data?.find((i) => i.mount === "worktop");
     if (!source) {
-      toast.error("No worktop is available in the library");
+      toast.error(tr("No worktop is available in the library"));
       return;
     }
     if (mode === "piece") {
@@ -577,12 +576,12 @@ export function ProjectEditor({ project }: { project: Project }) {
     }
     const added = countertopItems(scene, room.id, source);
     if (!added.length) {
-      toast.error("No base cabinets without a countertop were found");
+      toast.error(tr("No base cabinets without a countertop were found"));
       return;
     }
     commit({ ...scene, items: [...scene.items, ...added] });
     setSelected(added.map((i) => i.id));
-    toast.success(`${added.length} countertop ${added.length === 1 ? "section" : "sections"} added`);
+    toast.success(tr`${added.length} countertop ${added.length === 1 ? "section" : "sections"} added`);
   }
   function rotateSelection(deg = 90) {
     commit({
@@ -602,7 +601,7 @@ export function ProjectEditor({ project }: { project: Project }) {
     setSelected([...items, ...decor].map((i) => i.id));
   }
   async function restore(v: number) {
-    if (!window.confirm(`Restore revision ${v}? This creates a new saved revision.`)) return;
+    if (!window.confirm(tr`Restore revision ${v}? This creates a new saved revision.`)) return;
     const { data, error } = await supabase
       .from("project_versions")
       .select("scene")
@@ -619,7 +618,7 @@ export function ProjectEditor({ project }: { project: Project }) {
       setSelected([]);
       setRoomId(parsed.data.rooms[0]?.id ?? "");
       setHistoryOpen(false);
-    } else toast.error("This revision could not be opened");
+    } else toast.error(tr("This revision could not be opened"));
   }
   async function openFile(path: string) {
     const { data, error } = await supabase.storage.from("projects").createSignedUrl(path, 600);
@@ -636,27 +635,27 @@ export function ProjectEditor({ project }: { project: Project }) {
         });
       } else if (featureId) updateFeature(featureId, { photo: path });
       await qc.invalidateQueries({ queryKey: ["project-files", project.id] });
-      toast.success("File uploaded");
+      toast.success(tr("File uploaded"));
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Upload failed");
+      toast.error(e instanceof Error ? e.message : tr("Upload failed"));
     }
   }
   const runNames = [...new Set(activeItems.map((i) => i.run).filter(Boolean))];
   const libraryPanel = (<>
               <details className="mb-3 rounded-md border border-border" open>
-                <summary className="cursor-pointer select-none px-2 py-1.5 text-xs font-medium">Kasttypes ({PRESETS.length + scene.presets.length})</summary>
+                <summary className="cursor-pointer select-none px-2 py-1.5 text-xs font-medium">{tr("Kasttypes (")}{PRESETS.length + scene.presets.length})</summary>
                 <div className="max-h-72 overflow-auto px-1 pb-2">
                   {PRESET_GROUPS.map((group) => {
                     const list = PRESETS.filter((p) => p.group === group && p.name.toLowerCase().includes(search.toLowerCase()));
                     return list.length ? (
                       <div key={group}>
-                        <p className="mt-2 px-1.5 text-[10px] uppercase tracking-wide text-muted-foreground">{group}</p>
+                        <p className="mt-2 px-1.5 text-[10px] uppercase tracking-wide text-muted-foreground">{tx(group)}</p>
                         {list.map((p) => (
-                          <button key={p.key} type="button" disabled={!manage} draggable={manage} title={`${p.name} toevoegen`}
+                          <button key={p.key} type="button" disabled={!manage} draggable={manage} title={tr`${p.name} toevoegen`}
                             onDragStart={(e) => e.dataTransfer.setData("application/kitchenflow-item", `preset:${p.key}`)}
                             onClick={() => addLibrary(`preset:${p.key}`)}
                             className="block w-full truncate rounded px-1.5 py-1 text-left text-xs hover:bg-muted disabled:opacity-50">
-                            {p.name}
+                            {tx(p.name)}
                           </button>
                         ))}
                       </div>
@@ -664,17 +663,17 @@ export function ProjectEditor({ project }: { project: Project }) {
                   })}
                   {scene.presets.length > 0 && (
                     <div>
-                      <p className="mt-2 px-1.5 text-[10px] uppercase tracking-wide text-muted-foreground">Eigen kasten</p>
+                      <p className="mt-2 px-1.5 text-[10px] uppercase tracking-wide text-muted-foreground">{tr("Eigen kasten")}</p>
                       {scene.presets.map((p) => (
                         <div key={p.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center">
                           <button type="button" disabled={!manage} draggable={manage}
                             onDragStart={(e) => e.dataTransfer.setData("application/kitchenflow-item", `custom:${p.id}`)}
                             onClick={() => addLibrary(`custom:${p.id}`)}
                             className="truncate rounded px-1.5 py-1 text-left text-xs hover:bg-muted disabled:opacity-50">
-                            {p.name}
+                            {tx(p.name)}
                           </button>
                           {manage && (
-                            <Button variant="ghost" size="icon" className="size-6" aria-label={`${p.name} verwijderen`} title="Verwijderen"
+                            <Button variant="ghost" size="icon" className="size-6" aria-label={tr`${p.name} verwijderen`} title={tr("Verwijderen")}
                               onClick={() => commit({ ...scene, presets: scene.presets.filter((o) => o.id !== p.id) })}>
                               <Trash2 className="size-3" />
                             </Button>
@@ -688,22 +687,22 @@ export function ProjectEditor({ project }: { project: Project }) {
               <div className="relative mb-2">
                 <Search className="absolute left-2 top-3 size-3.5 text-muted-foreground" />
                 <Input
-                  aria-label="Search cabinet library"
+                  aria-label={tr("Search cabinet library")}
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Find cabinets"
+                  placeholder={tr("Find cabinets")}
                   className="pl-7"
                 />
               </div>
               <Select value={libraryFilter} onValueChange={setLibraryFilter}>
-                <SelectTrigger aria-label="Cabinet type">
+                <SelectTrigger aria-label={tr("Cabinet type")}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="all">{NL_MOUNT["all"]}</SelectItem>
+                  <SelectItem value="all">{tx(NL_MOUNT["all"])}</SelectItem>
                   {["floor", "wall", "tall", "worktop", "free"].map((m) => (
                     <SelectItem key={m} value={m}>
-                      {NL_MOUNT[m] ?? m}
+                      {tx(NL_MOUNT[m]) ?? tx(m)}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -729,7 +728,7 @@ export function ProjectEditor({ project }: { project: Project }) {
                     <div className="min-w-0 flex-1">
                       <p className="line-clamp-2 text-xs font-medium">{dutchName(i.name)}</p>
                       <p className="text-[10px] text-muted-foreground">
-                        {i.width_mm} × {i.depth_mm}
+                        {tx(i.width_mm)} × {tx(i.depth_mm)}
                       </p>
                     </div>
                     {manage && (
@@ -737,8 +736,8 @@ export function ProjectEditor({ project }: { project: Project }) {
                         variant="ghost"
                         size="icon"
                         className="size-6 shrink-0"
-                        title={`Add ${dutchName(i.name)}`}
-                        aria-label={`Add ${dutchName(i.name)}`}
+                        title={tr`Add ${dutchName(i.name)}`}
+                        aria-label={tr`Add ${dutchName(i.name)}`}
                         onClick={() => addLibrary(i.id)}
                       >
                         <Plus className="size-3" />
@@ -747,12 +746,12 @@ export function ProjectEditor({ project }: { project: Project }) {
                   </div>
                 ))}
                 {library.error && (
-                  <p className="text-xs text-destructive">{library.error.message}</p>
+                  <p className="text-xs text-destructive">{tx(library.error.message)}</p>
                 )}
               </div>
   </>);
   const roomPanel = (<div className="space-y-4">
-              <Field label="Room name">
+              <Field label={tr("Room name")}>
                 <Input
                   disabled={!manage}
                   value={room.name}
@@ -760,21 +759,21 @@ export function ProjectEditor({ project }: { project: Project }) {
                 />
               </Field>
               <NumberField
-                label="Ceiling height (mm)"
+                label={tr("Ceiling height (mm)")}
                 value={room.height}
                 disabled={!manage}
                 onChange={(height) =>
                   updateRoom({ height, walls: room.walls.map((w) => ({ ...w, height })) })
                 }
               />
-              <Field label="Survey notes">
+              <Field label={tr("Survey notes")}>
                 <Textarea
                   disabled={!manage}
                   value={room.notes}
                   onChange={(e) => updateRoom({ notes: e.target.value })}
                 />
               </Field>
-              <h3 className="text-sm font-medium">Openings & technical points</h3>
+              <h3 className="text-sm font-medium">{tr("Openings & technical points")}</h3>
               <div className="grid grid-cols-2 gap-1">
                 {FEATURE_KINDS.map((k) => (
                   <Button
@@ -785,16 +784,14 @@ export function ProjectEditor({ project }: { project: Project }) {
                     className="px-1 text-xs capitalize"
                     onClick={() => setTool(k)}
                   >
-                    {k}
+                    {tx(k)}
                   </Button>
                 ))}
               </div>
-              <h3 className="text-sm font-medium">Site files</h3>
+              <h3 className="text-sm font-medium">{tr("Site files")}</h3>
               {manage && (
                 <Label className="flex cursor-pointer items-center gap-2 text-sm">
-                  <Upload className="size-4" />
-                  Upload photo / drawing
-                  <input
+                  <Upload className="size-4" />{tr("Upload photo / drawing")}<input
                     type="file"
                     className="sr-only"
                     accept="image/*,.dxf,.pdf"
@@ -819,16 +816,16 @@ export function ProjectEditor({ project }: { project: Project }) {
                     }
                   >
                     <ImageIcon />
-                    <span className="truncate">{f.name}</span>
+                    <span className="truncate">{tx(f.name)}</span>
                   </Button>
                 ))}
-              {files.error && <p className="text-xs text-destructive">{files.error.message}</p>}
+              {files.error && <p className="text-xs text-destructive">{tx(files.error.message)}</p>}
               {manage && scene.rooms.length > 1 && (
                 <Button
                   variant="outline"
                   size="sm"
                   onClick={() => {
-                    if (window.confirm("Delete this room and its cabinets?")) {
+                    if (window.confirm(tr("Delete this room and its cabinets?"))) {
                       commit({
                         ...scene,
                         rooms: scene.rooms.filter((r) => r.id !== room.id),
@@ -840,43 +837,37 @@ export function ProjectEditor({ project }: { project: Project }) {
                     }
                   }}
                 >
-                  <Trash2 />
-                  Delete room
-                </Button>
+                  <Trash2 />{tr("Delete room")}</Button>
               )}
   </div>);
   const planTools = (<>
             <Icon
-              label="Select"
+              label={tr("Select")}
               icon={MousePointer2}
               active={tool === "select"}
               onClick={() => setTool("select")}
             />
-            <Icon label="Pan" icon={Hand} active={tool === "pan"} onClick={() => setTool("pan")} />
+            <Icon label={tr("Pan")} icon={Hand} active={tool === "pan"} onClick={() => setTool("pan")} />
             <Icon
-              label="Draw walls"
+              label={tr("Draw walls")}
               icon={Ruler}
               active={tool === "wall"}
               disabled={!manage}
               onClick={() => setTool("wall")}
             />
             <Label className="ml-2 flex items-center gap-1.5 text-xs">
-              <Checkbox checked={grid} onCheckedChange={(v) => setGrid(v === true)} />
-              Grid
-            </Label>
-            <Label className="ml-2 flex items-center gap-1.5 text-xs"><Checkbox checked={snap} onCheckedChange={(v) => setSnap(v === true)} />Smart snap</Label>
+              <Checkbox checked={grid} onCheckedChange={(v) => setGrid(v === true)} />{tr("Grid")}</Label>
+            <Label className="ml-2 flex items-center gap-1.5 text-xs"><Checkbox checked={snap} onCheckedChange={(v) => setSnap(v === true)} />{tr("Smart snap")}</Label>
             <Label className="ml-2 flex items-center gap-1.5 text-xs">
-              <Checkbox checked={dims} onCheckedChange={(v) => setDims(v === true)} />
-              Dimensions
-            </Label>
+              <Checkbox checked={dims} onCheckedChange={(v) => setDims(v === true)} />{tr("Dimensions")}</Label>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button
                   variant="ghost"
                   size="icon"
                   className="ml-auto size-8"
-                  title="Visible layers"
-                  aria-label="Visible layers"
+                  title={tr("Visible layers")}
+                  aria-label={tr("Visible layers")}
                 >
                   <Layers className="size-4" />
                 </Button>
@@ -889,7 +880,7 @@ export function ProjectEditor({ project }: { project: Project }) {
                     checked={layers[key]}
                     onCheckedChange={(checked) => setLayers((old) => ({ ...old, [key]: checked }))}
                   >
-                    {key}
+                    {tx(key)}
                   </DropdownMenuCheckboxItem>
                 ))}
               </DropdownMenuContent>
@@ -947,27 +938,26 @@ export function ProjectEditor({ project }: { project: Project }) {
   const properties = (<>
           <h2 className="text-lg">
             {selected.length > 1
-              ? `${selected.length} selected`
+              ? tr`${selected.length} selected`
               : item
-                ? "Cabinet"
+                ? tr("Cabinet")
                 : wall
-                  ? "Wall"
+                  ? tr("Wall")
                   : feature
-                    ? "Site point"
-                    : "Layout"}
+                    ? tr("Site point")
+                    : tr("Layout")}
           </h2>
           {item ? (
             <>
               <p className="text-sm font-medium">{cabinetName(item)}</p>
-              <p className="text-xs text-muted-foreground">
-                Library revision {item.snapshot.version}
+              <p className="text-xs text-muted-foreground">{tr("Library revision")} {tx(item.snapshot.version)}
               </p>
-              <Field label="Cabinet model"><Select disabled={!manage} value={item.modelId ?? "individual"} onValueChange={(v) => commit({ ...scene, items: scene.items.map((i) => selected.includes(i.id) ? { ...i, slots: resolveSlots(i, scene.models), modelId: v === "individual" ? null : v } : i) })}><SelectTrigger aria-label="Cabinet model"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="individual">Cabinet defaults</SelectItem>{scene.models.map((m) => <SelectItem key={m.id} value={m.id}>{m.name}</SelectItem>)}</SelectContent></Select></Field>
+              <Field label={tr("Cabinet model")}><Select disabled={!manage} value={item.modelId ?? "individual"} onValueChange={(v) => commit({ ...scene, items: scene.items.map((i) => selected.includes(i.id) ? { ...i, slots: resolveSlots(i, scene.models), modelId: v === "individual" ? null : v } : i) })}><SelectTrigger aria-label={tr("Cabinet model")}><SelectValue /></SelectTrigger><SelectContent><SelectItem value="individual">{tr("Cabinet defaults")}</SelectItem>{scene.models.map((m) => <SelectItem key={m.id} value={m.id}>{tx(m.name)}</SelectItem>)}</SelectContent></Select></Field>
               <div className="grid grid-cols-2 gap-3">
                 {(["w", "h", "d"] as const).map((k, i) => (
                   <NumberField
                     key={k}
-                    label={["Width", "Height", "Depth"][i] + " (mm)"}
+                    label={["Width", "Height", "Depth"][i] + tr(" (mm)")}
                     value={item[k]}
                     disabled={!manage}
                     onChange={(v) => {
@@ -984,7 +974,7 @@ export function ProjectEditor({ project }: { project: Project }) {
                   />
                 ))}
                 <NumberField
-                  label="Quantity"
+                  label={tr("Quantity")}
                   value={item.quantity}
                   disabled={!manage}
                   onChange={(quantity) =>
@@ -994,14 +984,14 @@ export function ProjectEditor({ project }: { project: Project }) {
                 {(["x", "y", "z", "rotation"] as const).map((k) => (
                   <NumberField
                     key={k}
-                    label={k === "rotation" ? "Angle (°)" : `${k.toUpperCase()} (mm)`}
+                    label={k === "rotation" ? tr("Angle (°)") : tr`${k.toUpperCase()} (mm)`}
                     value={item[k]}
                     disabled={!manage}
                     onChange={(v) => updateItem(item.id, { [k]: v })}
                   />
                 ))}
               </div>
-              <Field label="Run / group">
+              <Field label={tr("Run / group")}>
                 <Input
                   list="run-names"
                   disabled={!manage}
@@ -1024,7 +1014,7 @@ export function ProjectEditor({ project }: { project: Project }) {
                 <CabinetConfigurator item={item} scene={scene} materials={materials.data ?? []} selected={selected} readonly={!manage} onChange={commit} open={openParts} onOpen={setOpenParts} onType={replaceType} catalogue={hardware.data ?? []} sets={hardwareSets.data ?? []} />
               )}
               {!isCabinet(item) && !item.modelId && Object.entries(item.slots).map(([slot, material]) => (
-                <Field key={slot} label={slot}>
+                <Field key={slot} label={tx(slot)}>
                   <Select
                     disabled={!manage}
                     value={material}
@@ -1033,19 +1023,19 @@ export function ProjectEditor({ project }: { project: Project }) {
                     }
                   >
                     <SelectTrigger>
-                      <SelectValue placeholder="Choose material" />
+                      <SelectValue placeholder={tr("Choose material")} />
                     </SelectTrigger>
                     <SelectContent>
                       {materials.data?.map((m) => (
                         <SelectItem key={m.id} value={m.id}>
-                          {m.name}
+                          {tx(m.name)}
                         </SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
                 </Field>
               ))}
-              <Field label="Cabinet notes">
+              <Field label={tr("Cabinet notes")}>
                 <Textarea
                   disabled={!manage}
                   value={item.notes}
@@ -1060,13 +1050,11 @@ export function ProjectEditor({ project }: { project: Project }) {
                     const source = library.data?.find((i) => i.id === item.snapshot.id);
                     if (source) {
                       updateItem(item.id, { snapshot: snapshotItem(source) });
-                      toast.success("Library snapshot updated");
+                      toast.success(tr("Library snapshot updated"));
                     }
                   }}
                 >
-                  <RefreshCw />
-                  Update from library
-                </Button>
+                  <RefreshCw />{tr("Update from library")}</Button>
               )}
             </>
           ) : wall ? (
@@ -1076,7 +1064,7 @@ export function ProjectEditor({ project }: { project: Project }) {
                   (["x", "y"] as const).map((axis) => (
                     <NumberField
                       key={`${endpoint}${axis}`}
-                      label={`${endpoint === "a" ? "Start" : "End"} ${axis} (mm)`}
+                      label={tr`${endpoint === "a" ? tr("Start") : tr("End")} ${axis} (mm)`}
                       value={wall[endpoint][axis]}
                       disabled={!manage}
                       onChange={(v) =>
@@ -1088,7 +1076,7 @@ export function ProjectEditor({ project }: { project: Project }) {
                   )),
                 )}
                 <NumberField
-                  label="Length (mm)"
+                  label={tr("Length (mm)")}
                   value={Math.round(distance(wall.a, wall.b))}
                   disabled={!manage}
                   onChange={(v) => {
@@ -1099,7 +1087,7 @@ export function ProjectEditor({ project }: { project: Project }) {
                   }}
                 />
                 <NumberField
-                  label="Angle (°)"
+                  label={tr("Angle (°)")}
                   value={Math.round(
                     (Math.atan2(wall.b.y - wall.a.y, wall.b.x - wall.a.x) * 180) / Math.PI,
                   )}
@@ -1113,7 +1101,7 @@ export function ProjectEditor({ project }: { project: Project }) {
                   }}
                 />
                 <NumberField
-                  label="Thickness (mm)"
+                  label={tr("Thickness (mm)")}
                   value={wall.thickness}
                   disabled={!manage}
                   onChange={(thickness) =>
@@ -1123,7 +1111,7 @@ export function ProjectEditor({ project }: { project: Project }) {
                   }
                 />
                 <NumberField
-                  label="Height (mm)"
+                  label={tr("Height (mm)")}
                   value={wall.height}
                   disabled={!manage}
                   onChange={(height) =>
@@ -1133,7 +1121,7 @@ export function ProjectEditor({ project }: { project: Project }) {
                   }
                 />
               </div>
-              <Field label="Wall notes">
+              <Field label={tr("Wall notes")}>
                 <Textarea
                   disabled={!manage}
                   value={wall.notes}
@@ -1154,15 +1142,11 @@ export function ProjectEditor({ project }: { project: Project }) {
                     if (wall.photo) void openFile(wall.photo);
                   }}
                 >
-                  <ImageIcon />
-                  View wall photo
-                </Button>
+                  <ImageIcon />{tr("View wall photo")}</Button>
               )}
               {manage && (
                 <Label className="flex cursor-pointer items-center gap-2 text-sm">
-                  <Upload className="size-4" />
-                  Attach wall photo
-                  <input
+                  <Upload className="size-4" />{tr("Attach wall photo")}<input
                     type="file"
                     accept="image/*"
                     className="sr-only"
@@ -1177,7 +1161,7 @@ export function ProjectEditor({ project }: { project: Project }) {
             </>
           ) : feature ? (
             <>
-              <p className="text-sm capitalize">{feature.kind}</p>
+              <p className="text-sm capitalize">{tr(feature.kind)}</p>
               <div className="grid grid-cols-2 gap-3">
                 {(["x", "y", "width", "depth", "height", "sill", "rotation"] as const).map((k) => (
                   <NumberField
@@ -1190,18 +1174,18 @@ export function ProjectEditor({ project }: { project: Project }) {
                 ))}
               </div>
               {feature.kind === "window" && (
-                <Field label="View through the window">
+                <Field label={tr("View through the window")}>
                   <Select disabled={!manage} value={feature.view} onValueChange={(v) => updateFeature(feature.id, { view: v })}>
-                    <SelectTrigger aria-label="View through the window"><SelectValue /></SelectTrigger>
+                    <SelectTrigger aria-label={tr("View through the window")}><SelectValue /></SelectTrigger>
                     <SelectContent>
                       {Object.entries(WINDOW_VIEWS).map(([key, label]) => (
-                        <SelectItem key={key} value={key}>{label}</SelectItem>
+                        <SelectItem key={key} value={key}>{tx(label)}</SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
                 </Field>
               )}
-              <Field label="Point notes">
+              <Field label={tr("Point notes")}>
                 <Textarea
                   disabled={!manage}
                   value={feature.notes}
@@ -1214,15 +1198,11 @@ export function ProjectEditor({ project }: { project: Project }) {
                   size="sm"
                   onClick={() => void openFile(feature.photo ?? "")}
                 >
-                  <ImageIcon />
-                  View photo
-                </Button>
+                  <ImageIcon />{tr("View photo")}</Button>
               )}
               {manage && (
                 <Label className="flex cursor-pointer items-center gap-2 text-sm">
-                  <Upload className="size-4" />
-                  Attach photo
-                  <input
+                  <Upload className="size-4" />{tr("Attach photo")}<input
                     type="file"
                     accept="image/*"
                     className="sr-only"
@@ -1237,11 +1217,10 @@ export function ProjectEditor({ project }: { project: Project }) {
           ) : (
             <>
               <p className="text-sm text-muted-foreground">
-                {activeItems.length} cabinets · {room.walls.length} walls
-              </p>
+                {tx(activeItems.length)} {tr("cabinets ·")} {tx(room.walls.length)} {tr("walls")}</p>
               {manage && (
                 <>
-                  <Field label="Layout">
+                  <Field label={tr("Layout")}>
                     <Select value={layout} onValueChange={setLayout}>
                       <SelectTrigger>
                         <SelectValue />
@@ -1249,26 +1228,22 @@ export function ProjectEditor({ project }: { project: Project }) {
                       <SelectContent>
                         {["I", "L", "U", "galley", "island"].map((l) => (
                           <SelectItem key={l} value={l}>
-                            {l}
+                            {tx(l)}
                           </SelectItem>
                         ))}
                       </SelectContent>
                     </Select>
                   </Field>
                   <Button variant="outline" className="w-full" size="sm" onClick={template}>
-                    <LayoutTemplate />
-                    Place layout
-                  </Button>
+                    <LayoutTemplate />{tr("Place layout")}</Button>
                   <Button variant="outline" className="w-full" size="sm" onClick={() => worktops()}>
-                    <Plus />
-                    Detect countertops
-                  </Button>
+                    <Plus />{tr("Detect countertops")}</Button>
                 </>
               )}
             </>
           )}
           <div className="border-t border-border pt-4">
-            <h3 className="text-sm font-medium">Plan checks</h3>
+            <h3 className="text-sm font-medium">{tr("Plan checks")}</h3>
             {collisions.size ? (
               <ul className="mt-2 space-y-1">
                 {activeItems
@@ -1280,40 +1255,31 @@ export function ProjectEditor({ project }: { project: Project }) {
                         size="sm"
                         className="h-auto max-w-full whitespace-normal px-0 text-left text-xs text-destructive"
                         onClick={() => select(i.id)}
-                      >
-                        Overlap: {cabinetName(i)}
+                      >{tr("Overlap:")} {cabinetName(i)}
                       </Button>
                     </li>
                   ))}
               </ul>
             ) : (
               <p className="mt-2 flex items-center gap-1 text-xs text-muted-foreground">
-                <Check className="size-3" />
-                No cabinet overlaps
-              </p>
+                <Check className="size-3" />{tr("No cabinet overlaps")}</p>
             )}
             {runNames.map((name) => (
               <p key={name} className="mt-2 text-xs text-muted-foreground">
-                {name}: {activeItems.filter((i) => i.run === name).length} items · check fillers,
-                end panels and plinths
-              </p>
+                {tx(name)}: {tx(activeItems.filter((i) => i.run === name).length)} {tr("items · check fillers, end panels and plinths")}</p>
             ))}
           </div>
           {costs && (
             <div className="border-t border-border pt-4">
-              <h3 className="text-sm font-medium">Live estimate · {org.currency}</h3>
+              <h3 className="text-sm font-medium">{tr("Live estimate ·")} {tx(org.currency)}</h3>
               <p className="mt-1 text-2xl">{total.toFixed(2)}</p>
-              <p className="text-xs text-muted-foreground">
-                Excluding VAT · current library prices
-              </p>
+              <p className="text-xs text-muted-foreground">{tr("Excluding VAT · current library prices")}</p>
               {estimates.some(
                 (e) =>
                   e.result.errors > 0 ||
                   !components.data?.some((c) => c.item_id === e.item.snapshot.id),
               ) && (
-                <p className="mt-2 text-xs text-destructive">
-                  Some items have missing cost components or prices.
-                </p>
+                <p className="mt-2 text-xs text-destructive">{tr("Some items have missing cost components or prices.")}</p>
               )}
               <Button
                 variant="ghost"
@@ -1337,9 +1303,7 @@ export function ProjectEditor({ project }: { project: Project }) {
                   )
                 }
               >
-                <Download />
-                Export items
-              </Button>
+                <Download />{tr("Export items")}</Button>
             </div>
           )}
   </>);
@@ -1352,24 +1316,24 @@ export function ProjectEditor({ project }: { project: Project }) {
   const box = bounds(room);
   const positions = numbered(scene.items, room.id), roomDecor = scene.decor.filter((d) => d.roomId === room.id);
   const editTools = (
-    <RibbonGroup label="Edit">
-      <RibbonButton label="Undo" icon={Undo2} disabled={!manage || !undo.length} onClick={doUndo} />
-      <RibbonButton label="Redo" icon={Redo2} disabled={!manage || !redo.length} onClick={doRedo} />
-      <RibbonButton label="Copy" icon={Copy} disabled={!manage || !selected.length} onClick={duplicateSelection} />
-      <RibbonButton label="Turn" icon={RotateCw} disabled={!manage || !selected.length} onClick={() => rotateSelection(90)} />
-      <RibbonButton label="Delete" icon={Trash2} disabled={!manage || !selected.length} onClick={remove} />
+    <RibbonGroup label={tr("Edit")}>
+      <RibbonButton label={tr("Undo")} icon={Undo2} disabled={!manage || !undo.length} onClick={doUndo} />
+      <RibbonButton label={tr("Redo")} icon={Redo2} disabled={!manage || !redo.length} onClick={doRedo} />
+      <RibbonButton label={tr("Copy")} icon={Copy} disabled={!manage || !selected.length} onClick={duplicateSelection} />
+      <RibbonButton label={tr("Turn")} icon={RotateCw} disabled={!manage || !selected.length} onClick={() => rotateSelection(90)} />
+      <RibbonButton label={tr("Delete")} icon={Trash2} disabled={!manage || !selected.length} onClick={remove} />
     </RibbonGroup>
   );
   const leftPanel =
     tab === "project" ? (
       <div className="space-y-3 text-sm">
         <div>
-          <p className="font-medium">{project.name}</p>
-          <p className="text-xs text-muted-foreground">{project.address || "No site address"}</p>
-          <p className="text-xs capitalize text-muted-foreground">Status: {project.status} · revision {version}</p>
+          <p className="font-medium">{tx(project.name)}</p>
+          <p className="text-xs text-muted-foreground">{tx(project.address) || tr("No site address")}</p>
+          <p className="text-xs capitalize text-muted-foreground">{tr("Status:")} {tx(project.status)} {tr("· revision")} {tx(version)}</p>
         </div>
         <div className="border-t border-border pt-3">
-          <h3 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Rooms</h3>
+          <h3 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">{tr("Rooms")}</h3>
           {scene.rooms.map((r) => (
             <button
               key={r.id}
@@ -1377,30 +1341,30 @@ export function ProjectEditor({ project }: { project: Project }) {
               className={`flex w-full items-center justify-between px-2 py-1.5 text-left text-sm hover:bg-muted ${r.id === room.id ? "bg-muted font-medium" : ""}`}
               onClick={() => { setRoomId(r.id); setSelected([]); }}
             >
-              <span className="truncate">{r.name}</span>
-              <span className="text-xs text-muted-foreground">{scene.items.filter((i) => i.roomId === r.id).length}</span>
+              <span className="truncate">{tx(r.name)}</span>
+              <span className="text-xs text-muted-foreground">{tx(scene.items.filter((i) => i.roomId === r.id).length)}</span>
             </button>
           ))}
         </div>
         <div className="border-t border-border pt-3">
-          <h3 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">In {room.name}</h3>
-          {activeItems.length === 0 && roomDecor.length === 0 && <p className="text-xs text-muted-foreground">Nothing placed yet. Open Library to add cabinets.</p>}
+          <h3 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">{tr("In")} {tx(room.name)}</h3>
+          {activeItems.length === 0 && roomDecor.length === 0 && <p className="text-xs text-muted-foreground">{tr("Nothing placed yet. Open Library to add cabinets.")}</p>}
           {[...new Set(activeItems.map((i) => i.run))].sort().map((run) => (
             <div key={run} className="mb-1">
-              <p className="px-2 py-1 text-xs text-muted-foreground">{run || "Loose items"}</p>
+              <p className="px-2 py-1 text-xs text-muted-foreground">{tx(run) || tr("Loose items")}</p>
               {activeItems.filter((i) => i.run === run).sort((p, q) => (positions.get(p.id) ?? 0) - (positions.get(q.id) ?? 0)).map((i) => (
                 <button key={i.id} type="button" onClick={(e) => select(i.id, e.shiftKey || e.ctrlKey || e.metaKey)} className={`grid w-full grid-cols-[1.5rem_minmax(0,1fr)_auto] items-baseline gap-1 py-1 pl-4 pr-2 text-left text-xs hover:bg-muted ${selected.includes(i.id) ? "bg-muted font-medium" : ""} ${collisions.has(i.id) ? "text-destructive" : ""}`}>
                   <span className="tabular-nums text-muted-foreground">{positions.get(i.id)}</span>
                   <span className="truncate">{cabinetName(i)}</span>
-                  <span className="tabular-nums text-muted-foreground">{i.w}</span>
+                  <span className="tabular-nums text-muted-foreground">{tx(i.w)}</span>
                 </button>
               ))}
             </div>
           ))}
-          {roomDecor.length > 0 && <p className="px-2 py-1 text-xs text-muted-foreground">Decor</p>}
+          {roomDecor.length > 0 && <p className="px-2 py-1 text-xs text-muted-foreground">{tr("Decor")}</p>}
           {roomDecor.map((d) => (
             <button key={d.id} type="button" onClick={(e) => select(d.id, e.shiftKey || e.ctrlKey || e.metaKey)} className={`block w-full truncate py-1 pl-4 pr-2 text-left text-xs hover:bg-muted ${selected.includes(d.id) ? "bg-muted font-medium" : ""}`}>
-              {decorEntry(d.kind)?.label ?? d.kind}
+              {tx(decorEntry(d.kind)?.label) ?? tx(d.kind)}
             </button>
           ))}
         </div>
@@ -1411,59 +1375,58 @@ export function ProjectEditor({ project }: { project: Project }) {
     : tab === "drawings" ? null
     : tab === "calc" ? (
       <div className="space-y-2 text-sm">
-        <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Items in {room.name}</h3>
-        {activeItems.length === 0 && <p className="text-xs text-muted-foreground">No cabinets placed yet.</p>}
+        <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{tr("Items in")} {tx(room.name)}</h3>
+        {activeItems.length === 0 && <p className="text-xs text-muted-foreground">{tr("No cabinets placed yet.")}</p>}
         {activeItems.map((i) => {
           const e = estimates.find((x) => x.item.id === i.id);
           return (
             <button key={i.id} type="button" onClick={() => select(i.id)} className={`grid w-full grid-cols-[minmax(0,1fr)_auto] gap-2 px-2 py-1 text-left text-xs hover:bg-muted ${selected.includes(i.id) ? "bg-muted" : ""}`}>
-              <span className="truncate">{i.quantity > 1 ? `${i.quantity}× ` : ""}{cabinetName(i)} <span className="text-muted-foreground">{i.w}×{i.h}×{i.d}</span></span>
+              <span className="truncate">{i.quantity > 1 ? `${i.quantity}× ` : ""}{cabinetName(i)} <span className="text-muted-foreground">{tx(i.w)}×{tx(i.h)}×{tx(i.d)}</span></span>
               {e && <span className="tabular-nums">{e.result.sales.toFixed(2)}</span>}
             </button>
           );
         })}
-        {costs && <p className="border-t border-border pt-2 text-right text-sm font-medium tabular-nums">{org.currency} {total.toFixed(2)}</p>}
+        {costs && <p className="border-t border-border pt-2 text-right text-sm font-medium tabular-nums">{tx(org.currency)} {total.toFixed(2)}</p>}
       </div>
     ) : view !== "3d" ? (
-      <p className="text-xs text-muted-foreground">These tools work in the 3D view. Choose 3D in the View group on the right of the toolbar.</p>
+      <p className="text-xs text-muted-foreground">{tr("These tools work in the 3D view. Choose 3D in the View group on the right of the toolbar.")}</p>
     ) : null;
   return (
     <div className="fixed inset-0 z-40 flex flex-col bg-background text-sm">
       <header className="flex h-10 shrink-0 items-center gap-2 border-b border-border bg-primary px-2 text-primary-foreground">
-        <Button asChild variant="ghost" size="icon" className="size-7 text-primary-foreground hover:bg-primary-foreground/15 hover:text-primary-foreground" aria-label="Back to projects">
+        <Button asChild variant="ghost" size="icon" className="size-7 text-primary-foreground hover:bg-primary-foreground/15 hover:text-primary-foreground" aria-label={tr("Back to projects")}>
           <Link
             to="/projects"
             onClick={(e) => {
-              if (dirty && !window.confirm("Leave without waiting for your latest changes to save?")) e.preventDefault();
+              if (dirty && !window.confirm(tr("Leave without waiting for your latest changes to save?"))) e.preventDefault();
             }}
           >
             <ArrowLeft />
           </Link>
         </Button>
-        <h1 className="min-w-0 truncate text-sm font-medium">{project.name}</h1>
-        <span className="hidden truncate text-xs opacity-70 md:inline">{project.address || "No site address"} · revision {version}</span>
+        <h1 className="min-w-0 truncate text-sm font-medium">{tx(project.name)}</h1>
+        <span className="hidden truncate text-xs opacity-70 md:inline">{tx(project.address) || tr("No site address")} {tr("· revision")} {tx(version)}</span>
         <div className="ml-auto flex shrink-0 items-center gap-2">
           <Select value={room.id} onValueChange={(v) => { setRoomId(v); setSelected([]); }}>
-            <SelectTrigger className="h-7 w-36 border-primary-foreground/30 bg-transparent text-xs" aria-label="Room">
+            <SelectTrigger className="h-7 w-36 border-primary-foreground/30 bg-transparent text-xs" aria-label={tr("Room")}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
               {scene.rooms.map((r) => (
-                <SelectItem key={r.id} value={r.id}>{r.name}</SelectItem>
+                <SelectItem key={r.id} value={r.id}>{tx(r.name)}</SelectItem>
               ))}
             </SelectContent>
           </Select>
           <span className="text-xs opacity-80">
-            {saveError ? "Not saved" : saving ? "Saving…" : dirty ? "Unsaved changes" : "Saved"}
+            {saveError ? tr("Not saved") : saving ? tr("Saving…") : dirty ? tr("Unsaved changes") : tr("Saved")}
           </span>
           {manage && (
             <Button size="sm" variant="secondary" className="h-7" disabled={saving || !dirty} onClick={() => void save()}>
-              {saving ? <Loader2 className="animate-spin" /> : <Save />}Save
-            </Button>
+              {saving ? <Loader2 className="animate-spin" /> : <Save />}{tr("Save")}</Button>
           )}
         </div>
       </header>
-      <nav className="flex shrink-0 items-end gap-0 overflow-x-auto border-b border-border bg-muted px-2 pt-1" aria-label="Workspace tools">
+      <nav className="flex shrink-0 items-end gap-0 overflow-x-auto border-b border-border bg-muted px-2 pt-1" aria-label={tr("Workspace tools")}>
         {WORK_TABS.map(([id, label]) => (
           <button
             key={id}
@@ -1472,19 +1435,19 @@ export function ProjectEditor({ project }: { project: Project }) {
             onClick={() => openTab(id)}
             className={`shrink-0 border border-b-0 px-4 py-1.5 text-xs font-medium ${tab === id ? "border-border bg-background text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
           >
-            {label}
+            {tx(label)}
           </button>
         ))}
       </nav>
       <div className="flex shrink-0 items-stretch gap-0 overflow-x-auto border-b border-border bg-background px-2">
         {tab === "project" && (
-          <RibbonGroup label="File">
-            <RibbonButton label="Save" icon={Save} disabled={!manage || saving || !dirty} onClick={() => void save()} />
-            <RibbonButton label="History" icon={History} onClick={() => setHistoryOpen(true)} />
-            <RibbonButton label="Details" icon={Settings2} onClick={() => setDetailsOpen(true)} />
-            <RibbonButton label="Export" icon={Download} onClick={() => download(`${project.name}-plan.json`, JSON.stringify(scene, null, 2), "application/json")} />
+          <RibbonGroup label={tr("File")}>
+            <RibbonButton label={tr("Save")} icon={Save} disabled={!manage || saving || !dirty} onClick={() => void save()} />
+            <RibbonButton label={tr("History")} icon={History} onClick={() => setHistoryOpen(true)} />
+            <RibbonButton label={tr("Details")} icon={Settings2} onClick={() => setDetailsOpen(true)} />
+            <RibbonButton label={tr("Export")} icon={Download} onClick={() => download(`${project.name}-plan.json`, JSON.stringify(scene, null, 2), "application/json")} />
             <RibbonButton
-              label="Add room"
+              label={tr("Add room")}
               icon={Plus}
               disabled={!manage}
               onClick={() => {
@@ -1496,86 +1459,84 @@ export function ProjectEditor({ project }: { project: Project }) {
             />
           </RibbonGroup>
         )}
-        {tab === "room" && <RibbonGroup label="Draw">{planTools}</RibbonGroup>}
+        {tab === "room" && <RibbonGroup label={tr("Draw")}>{tx(planTools)}</RibbonGroup>}
         {tab === "library" && manage && (
-          <RibbonGroup label="Layout">
+          <RibbonGroup label={tr("Layout")}>
             <Select value={layout} onValueChange={setLayout}>
-              <SelectTrigger className="h-8 w-24 text-xs" aria-label="Layout shape"><SelectValue /></SelectTrigger>
+              <SelectTrigger className="h-8 w-24 text-xs" aria-label={tr("Layout shape")}><SelectValue /></SelectTrigger>
               <SelectContent>
                 {["I", "L", "U", "galley", "island"].map((l) => (
-                  <SelectItem key={l} value={l}>{l}</SelectItem>
+                  <SelectItem key={l} value={l}>{tx(l)}</SelectItem>
                 ))}
               </SelectContent>
             </Select>
-            <RibbonButton label="Place layout" icon={LayoutTemplate} onClick={template} />
+            <RibbonButton label={tr("Place layout")} icon={LayoutTemplate} onClick={template} />
           </RibbonGroup>
         )}
         {(tab === "build" || tab === "library") && (
-          <RibbonGroup label="Countertop">
-            <RibbonButton label="Detect" icon={ScanLine} disabled={!manage} onClick={() => worktops("auto")} />
-            <RibbonButton label="Add piece" icon={Plus} disabled={!manage} onClick={() => worktops("piece")} />
+          <RibbonGroup label={tr("Countertop")}>
+            <RibbonButton label={tr("Detect")} icon={ScanLine} disabled={!manage} onClick={() => worktops("auto")} />
+            <RibbonButton label={tr("Add piece")} icon={Plus} disabled={!manage} onClick={() => worktops("piece")} />
           </RibbonGroup>
         )}
         {tab === "calc" && costs && (
-          <RibbonGroup label="Estimate">
+          <RibbonGroup label={tr("Estimate")}>
             <div className="px-2 text-right">
-              <p className="text-base font-medium tabular-nums">{org.currency} {total.toFixed(2)}</p>
-              <p className="text-[10px] text-muted-foreground">Excluding VAT</p>
+              <p className="text-base font-medium tabular-nums">{tx(org.currency)} {total.toFixed(2)}</p>
+              <p className="text-[10px] text-muted-foreground">{tr("Excluding VAT")}</p>
             </div>
           </RibbonGroup>
         )}
-        {editTools}
+        {tx(editTools)}
         <div className="ml-auto flex">
-          <RibbonGroup label="View">
+          <RibbonGroup label={tr("View")}>
             {([["3d", "3D", Box], ["plan", "Plan", Ruler], ["elevation", "Elevation", PanelTop], ["drawing", "Sheets", FileText]] as const).map(([id, label, icon]) => (
-              <RibbonButton key={id} label={label} icon={icon} active={view === id} onClick={() => setView(id)} />
+              <RibbonButton key={id} label={tx(label)} icon={icon} active={view === id} onClick={() => setView(id)} />
             ))}
-            <RibbonButton label="Properties" icon={PanelRight} active={propsOpen} onClick={() => setPropsOpen((v) => !v)} />
-            <RibbonButton label="Keys" icon={Keyboard} onClick={() => setKeysOpen(true)} />
+            <RibbonButton label={tr("Properties")} icon={PanelRight} active={propsOpen} onClick={() => setPropsOpen((v) => !v)} />
+            <RibbonButton label={tr("Keys")} icon={Keyboard} onClick={() => setKeysOpen(true)} />
           </RibbonGroup>
         </div>
       </div>
       {saveError && (
         <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-destructive/30 bg-destructive/10 px-3 py-2 text-sm">
-          <p className="flex-1 text-destructive">{saveError}</p>
-          <Button variant="outline" size="sm" onClick={() => void save()}>Retry</Button>
+          <p className="flex-1 text-destructive">{tx(saveError)}</p>
+          <Button variant="outline" size="sm" onClick={() => void save()}>{tr("Retry")}</Button>
           <Button
             variant="outline"
             size="sm"
             onClick={() => {
-              if (window.confirm("Reload the saved plan? Your unsaved changes will be lost.")) window.location.reload();
+              if (window.confirm(tr("Reload the saved plan? Your unsaved changes will be lost."))) window.location.reload();
             }}
-          >
-            Reload saved plan
-          </Button>
+          >{tr("Reload saved plan")}</Button>
         </div>
       )}
       <div className="flex min-h-0 flex-1">
         {leftPanel && (
-          <aside className="w-64 shrink-0 overflow-y-auto border-r border-border bg-background p-3" aria-label="Tool panel">
-            {leftPanel}
+          <aside className="w-64 shrink-0 overflow-y-auto border-r border-border bg-background p-3" aria-label={tr("Tool panel")}>
+            {tx(leftPanel)}
           </aside>
         )}
-        <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto bg-card">{viewport}</main>
+        <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto bg-card">{tx(viewport)}</main>
         {propsOpen && view !== "drawing" && (
-          <aside className={`hidden ${item ? "w-80" : "w-64"} shrink-0 space-y-4 overflow-y-auto border-l border-border bg-background p-3 lg:block`} aria-label="Properties">
-            {properties}
+          <aside className={`hidden ${item ? "w-80" : "w-64"} shrink-0 space-y-4 overflow-y-auto border-l border-border bg-background p-3 lg:block`} aria-label={tr("Properties")}>
+            {tx(properties)}
           </aside>
         )}
       </div>
       <footer className="flex h-6 shrink-0 items-center gap-4 overflow-hidden whitespace-nowrap border-t border-border bg-muted px-3 text-[11px] text-muted-foreground">
-        <span>{room.name}</span>
-        <span>{Math.round(box.width)} × {Math.round(box.height)} × {room.height} mm</span>
-        <span>{activeItems.length} cabinets</span>
-        <span>{selected.length ? `${selected.length} selected` : "Nothing selected"}</span>
-        {collisions.size > 0 && <span className="text-destructive">{collisions.size} overlapping</span>}
-        <span className="ml-auto">Snap {snap ? "on" : "off"} · mm</span>
-        {costs && <span className="tabular-nums">{org.currency} {total.toFixed(2)} excl. VAT</span>}
+        <span>{tx(room.name)}</span>
+        <span>{Math.round(box.width)} × {Math.round(box.height)} × {tx(room.height)} {tr("mm")}</span>
+        <span>{tx(activeItems.length)} {tr("cabinets")}</span>
+        <span>{selected.length ? tr`${selected.length} selected` : tr("Nothing selected")}</span>
+        {collisions.size > 0 && <span className="text-destructive">{tx(collisions.size)} {tr("overlapping")}</span>}
+        <span className="ml-auto">{tr("Snap")} {snap ? tr("on") : tr("off")} {tr("· mm")}</span>
+        {costs && <span className="tabular-nums">{tx(org.currency)} {total.toFixed(2)} {tr("excl. VAT")}</span>}
       </footer>
       <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Saved revisions</DialogTitle>
+            <DialogTitle>{tr("Saved revisions")}</DialogTitle>
           </DialogHeader>
           <div className="max-h-96 space-y-2 overflow-auto">
             {versions.data?.map((v) => (
@@ -1583,8 +1544,7 @@ export function ProjectEditor({ project }: { project: Project }) {
                 key={v.id}
                 className="flex items-center justify-between border-b border-border py-2"
               >
-                <div className="text-sm">
-                  Revision {v.version}
+                <div className="text-sm">{tr("Revision")} {tx(v.version)}
                   <p className="text-xs text-muted-foreground">
                     {new Date(v.created_at).toLocaleString()}
                   </p>
@@ -1595,27 +1555,25 @@ export function ProjectEditor({ project }: { project: Project }) {
                     variant="outline"
                     disabled={saving}
                     onClick={() => void restore(v.version)}
-                  >
-                    Restore
-                  </Button>
+                  >{tr("Restore")}</Button>
                 )}
               </div>
             ))}
             {versions.isLoading && <Skeleton className="h-20" />}
-            {versions.error && <p className="text-destructive">{versions.error.message}</p>}
+            {versions.error && <p className="text-destructive">{tx(versions.error.message)}</p>}
           </div>
         </DialogContent>
       </Dialog>
       <Dialog open={keysOpen} onOpenChange={setKeysOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Keyboard shortcuts</DialogTitle>
+            <DialogTitle>{tr("Keyboard shortcuts")}</DialogTitle>
           </DialogHeader>
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-sm">
             {SHORTCUTS.map(([keys, what]) => (
               <div key={keys} className="contents">
-                <dt className="font-mono text-xs text-muted-foreground">{keys}</dt>
-                <dd>{what}</dd>
+                <dt className="font-mono text-xs text-muted-foreground">{tx(keys)}</dt>
+                <dd>{tx(what)}</dd>
               </div>
             ))}
           </dl>
@@ -1651,7 +1609,7 @@ function RibbonGroup({ label, children }: { label: string; children: React.React
   return (
     <div className="flex shrink-0 flex-col border-r border-border px-2 pb-0.5 pt-1.5">
       <div className="flex flex-1 items-center gap-1">{children}</div>
-      <span className="text-center text-[10px] uppercase tracking-wide text-muted-foreground">{label}</span>
+      <span className="text-center text-[10px] uppercase tracking-wide text-muted-foreground">{tx(label)}</span>
     </div>
   );
 }
@@ -1665,7 +1623,7 @@ function RibbonButton({ label, icon: Glyph, onClick, disabled = false, active = 
       className={`flex min-w-12 flex-col items-center gap-0.5 rounded-sm px-1.5 py-1 text-[11px] leading-tight hover:bg-muted disabled:pointer-events-none disabled:opacity-40 ${active ? "bg-secondary text-secondary-foreground" : ""}`}
     >
       <Glyph className="size-4" />
-      {label}
+      {tx(label)}
     </button>
   );
 }
@@ -1687,8 +1645,8 @@ function Icon({
       variant={active ? "secondary" : "ghost"}
       size="icon"
       className="size-8"
-      aria-label={label}
-      title={label}
+      aria-label={tx(label)}
+      title={tx(label)}
       onClick={onClick}
       disabled={disabled}
     >
@@ -1699,7 +1657,7 @@ function Icon({
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="space-y-1.5">
-      <Label className="text-xs capitalize">{label}</Label>
+      <Label className="text-xs capitalize">{tr(label)}</Label>
       {children}
     </div>
   );
@@ -1716,9 +1674,9 @@ function NumberField({
   disabled?: boolean;
 }) {
   return (
-    <Field label={label}>
+    <Field label={tx(label)}>
       <Input
-        aria-label={label}
+        aria-label={tx(label)}
         type="number"
         disabled={disabled}
         key={value}
@@ -1762,7 +1720,7 @@ function ProjectDetails({
       await qc.invalidateQueries({ queryKey: ["project", project.id] });
       await qc.invalidateQueries({ queryKey: ["projects"] });
       onClose();
-      toast.success("Project details saved");
+      toast.success(tr("Project details saved"));
     }
     setBusy(false);
   }
@@ -1775,15 +1733,15 @@ function ProjectDetails({
     >
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Project details</DialogTitle>
+          <DialogTitle>{tr("Project details")}</DialogTitle>
         </DialogHeader>
-        <Field label="Name">
+        <Field label={tr("Name")}>
           <Input disabled={!manage} value={name} onChange={(e) => setName(e.target.value)} />
         </Field>
-        <Field label="Site address">
+        <Field label={tr("Site address")}>
           <Input disabled={!manage} value={address} onChange={(e) => setAddress(e.target.value)} />
         </Field>
-        <Field label="Status">
+        <Field label={tr("Status")}>
           <Select value={status} disabled={!manage} onValueChange={setStatus}>
             <SelectTrigger>
               <SelectValue />
@@ -1791,13 +1749,13 @@ function ProjectDetails({
             <SelectContent>
               {STATUSES.map((s) => (
                 <SelectItem key={s} value={s} className="capitalize">
-                  {s}
+                  {tx(s)}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
         </Field>
-        <Field label="VAT rate (%)">
+        <Field label={tr("VAT rate (%)")}>
           <Input
             type="number"
             min="0"
@@ -1808,21 +1766,19 @@ function ProjectDetails({
             onChange={(e) => setVat(e.target.value)}
           />
         </Field>
-        <Field label="VAT declaration / eligibility notes">
+        <Field label={tr("VAT declaration / eligibility notes")}>
           <Textarea
             disabled={!manage}
             value={declaration}
             onChange={(e) => setDeclaration(e.target.value)}
           />
         </Field>
-        <Field label="Notes">
+        <Field label={tr("Notes")}>
           <Textarea disabled={!manage} value={notes} onChange={(e) => setNotes(e.target.value)} />
         </Field>
         {manage && (
           <Button disabled={busy || !name.trim()} onClick={() => void save()}>
-            <Save />
-            Save details
-          </Button>
+            <Save />{tr("Save details")}</Button>
         )}
       </DialogContent>
     </Dialog>

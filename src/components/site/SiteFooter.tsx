@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 import { Link } from "@tanstack/react-router";
 import { Logo } from "./Logo";
 import { useI18n } from "@/lib/i18n";
@@ -18,7 +19,7 @@ export function SiteFooter() {
           <Link to="/auth" className="hover:text-foreground">{t("nav.login")}</Link>
         </nav>
       </div>
-      <p className="mx-auto max-w-7xl px-5 pb-8 text-xs text-muted-foreground">© {new Date().getFullYear()} KitchenFlow. {t("footer.rights")}</p>
+      <p className="mx-auto max-w-7xl px-5 pb-8 text-xs text-muted-foreground">© {new Date().getFullYear()} {tr("KitchenFlow.")} {t("footer.rights")}</p>
     </footer>
   );
 }

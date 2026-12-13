@@ -1,3 +1,4 @@
+import { tr, tx } from "@/lib/i18n";
 import { pageMeta } from "@/lib/seo";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -11,7 +12,7 @@ import { matrixQuery, useActiveOrg } from "@/lib/org";
 import { canEditMatrixRow, PERMISSIONS, ROLES } from "@/lib/permissions";
 
 export const Route = createFileRoute("/_authenticated/permissions")({
-  head: () => ({ meta: [...pageMeta("Permissions", "Configure organization role permissions for KitchenFlow projects, libraries and pricing.")] }),
+  head: () => ({ meta: [...pageMeta(tr("Permissions"), tr("Configure organization role permissions for KitchenFlow projects, libraries and pricing."))] }),
   component: Permissions,
 });
 
@@ -24,25 +25,25 @@ function Permissions() {
 
   async function toggle(id: string, allowed: boolean) {
     const { error, count } = await supabase.from("permission_matrix").update({ allowed }, { count: "exact" }).eq("id", id);
-    if (error || count === 0) { toast.error("You can't change this permission"); return; }
+    if (error || count === 0) { toast.error(tr("You can't change this permission")); return; }
     await qc.invalidateQueries({ queryKey: matrixQuery(org!.id).queryKey });
   }
 
   return (
     <>
-      <PageHeader title="Permissions" description="What each role may do in this organization. Owners can always do everything." />
+      <PageHeader title={tr("Permissions")} description={tr("What each role may do in this organization. Owners can always do everything.")} />
       <Card className="overflow-x-auto">
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Permission</TableHead>
-              {roles.map((r) => <TableHead key={r} className="text-center capitalize">{r}</TableHead>)}
+              <TableHead>{tr("Permission")}</TableHead>
+              {roles.map((r) => <TableHead key={r} className="text-center capitalize">{tr(r)}</TableHead>)}
             </TableRow>
           </TableHeader>
           <TableBody>
             {PERMISSIONS.map((p) => (
               <TableRow key={p.key}>
-                <TableCell>{p.label}</TableCell>
+                <TableCell>{tx(p.label)}</TableCell>
                 {roles.map((r) => {
                   const row = matrix.data?.find((m) => m.role === r && m.permission === p.key);
                   return (
@@ -51,7 +52,7 @@ function Permissions() {
                         <Switch
                           checked={row.allowed}
                           disabled={!canEditMatrixRow(org.role, r)}
-                          aria-label={`${p.label} for ${r}`}
+                          aria-label={tr`${p.label} for ${r}`}
                           onCheckedChange={(v) => toggle(row.id, v)}
                         />
                       )}

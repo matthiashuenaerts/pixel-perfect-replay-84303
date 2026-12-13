@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 /** Simple parametric front elevation drawn from dimensions; scales to the box. */
 export function CabinetElevation({ w, h, doors, drawers, color = "#b9b1a5", mount = "floor", className = "" }: { w: number; h: number; doors: number; drawers: number; color?: string | undefined; mount?: string; className?: string }) {
   const width = Number.isFinite(w) ? Math.max(0, w) : 0, height = Number.isFinite(h) ? Math.max(0, h) : 0;
@@ -12,7 +13,7 @@ export function CabinetElevation({ w, h, doors, drawers, color = "#b9b1a5", moun
   const doorH = body - y;
   if (doors > 0 && doorH > 1) for (let i = 0; i < doors; i++) parts.push({ x: (W / doors) * i, y, w: W / doors, h: doorH });
   return (
-    <svg viewBox={`${-pad} ${-pad} ${100 + pad * 2} ${100 + pad * 2}`} className={className} role="img" aria-label={`Elevation ${width} × ${height} mm`}>
+    <svg viewBox={`${-pad} ${-pad} ${100 + pad * 2} ${100 + pad * 2}`} className={className} role="img" aria-label={tr`Elevation ${width} × ${height} mm`}>
       <g transform={`translate(${(100 - W) / 2} ${100 - H})`}>
         <rect width={W} height={H} className="fill-muted stroke-foreground/40" strokeWidth={0.6} />
         {parts.map((p, i) => (

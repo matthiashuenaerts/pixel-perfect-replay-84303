@@ -1312,9 +1312,13 @@ export type Database = {
         Args: { _org: string; _perm: string }
         Returns: boolean
       }
+      import_hardware_csv: {
+        Args: { _org: string; _rows: Json }
+        Returns: Json
+      }
       import_materials_csv: {
         Args: { _org: string; _rows: Json }
-        Returns: number
+        Returns: Json
       }
       is_org_member: { Args: { _org: string }; Returns: boolean }
       org_role: {

@@ -1,12 +1,15 @@
 import Decimal from "decimal.js";
+import { tr, tx } from "./i18n";
 import { isImageUrl, parseCsv } from "./library";
 
-export function materialCsvRows(text: string, suppliers: { id: string; name: string }[], costs: boolean) {
+/** Code is the key: a known code only gets its price overwritten, an unknown code becomes a new material. */
+export function materialCsvRows(text: string, suppliers: { id: string; name: string }[], costs: boolean, existing: Iterable<string> = []) {
   const rows = parseCsv(text);
-  if (!rows.length || rows.length > 1000) throw new Error("Choose a CSV with 1–1000 material rows");
+  if (!rows.length || rows.length > 1000) throw new Error(tr("Choose a CSV with 1–1000 material rows"));
+  const known = new Set([...existing].map((c) => c.trim().toLowerCase())), seen = new Set<string>();
   return rows.map((raw, index) => {
     const r = Object.fromEntries(Object.entries(raw).map(([key, value]) => [key.toLowerCase().trim(), value]));
-    const fail = (message: string): never => { throw new Error(`Row ${index + 2}: ${message}`); };
+    const fail = (message: string): never => { throw new Error(tr`Row ${index + 2}: ${tx(message)}`); };
     const number = (key: string, fallback: number | null, max = Infinity, integer = false) => {
       const value = r[key];
       if (!value) return fallback;
@@ -14,7 +17,13 @@ export function materialCsvRows(text: string, suppliers: { id: string; name: str
       if (!Number.isFinite(n) || n < 0 || n > max || (integer && !Number.isInteger(n))) fail(`${key} is invalid`);
       return n;
     };
-    if (!r["name"]) fail("name is required");
+    const code = (r["code"] ?? "").trim();
+    if (!code) fail("code is required");
+    if (seen.has(code.toLowerCase())) fail("this code appears twice in the file");
+    seen.add(code.toLowerCase());
+    const isKnown = known.has(code.toLowerCase());
+    if (!isKnown && !r["name"]) fail("name is required");
+    if (isKnown && !r["price"]) fail("price is required to update an existing code");
     const kind = r["kind"] || "board", unit = r["unit"] || "m2";
     if (!["board", "front", "worktop", "edge", "glass", "metal", "other"].includes(kind)) fail("unknown kind");
     if (!["m2", "m", "piece", "sheet"].includes(unit)) fail("unknown price unit");
@@ -39,7 +48,7 @@ export function materialCsvRows(text: string, suppliers: { id: string; name: str
     if (validFrom && (!/^\d{4}-\d{2}-\d{2}$/.test(validFrom) || !Number.isFinite(Date.parse(validFrom)) || new Date(validFrom).toISOString().slice(0, 10) !== validFrom)) fail("valid_from must be a real YYYY-MM-DD date");
     const scale = number("texture_scale_mm", 1000, Infinity, true);
     if (!scale) fail("texture_scale_mm must be greater than zero");
-    return { name: r["name"]!, code: r["code"] || null, kind, supplier_id: supplierId ?? null,
+    return { existing: isKnown, name: r["name"] ?? "", code, kind, supplier_id: supplierId ?? null,
       thickness_mm: number("thickness_mm", 18), sheet_length_mm: number("sheet_length_mm", null, Infinity, true), sheet_width_mm: number("sheet_width_mm", null, Infinity, true),
       has_grain: ["true", "1", "yes"].includes(grain), color, roughness: number("roughness", 0.6, 1), metalness: number("metalness", 0, 1), texture_scale_mm: scale,
       albedo_path: image("albedo_path", "image_url"), normal_path: image("normal_path", "normal_url"), roughness_path: image("roughness_path", "roughness_url"),
@@ -47,4 +56,4 @@ export function materialCsvRows(text: string, suppliers: { id: string; name: str
   });
 }
 
-export const MATERIAL_CSV_TEMPLATE = "name,code,kind,thickness_mm,sheet_length_mm,sheet_width_mm,has_grain,color,roughness,metalness,texture_scale_mm,image_url,normal_url,roughness_url,price,unit,waste_pct,valid_from,supplier\nExample oak,OAK-18,board,18,2800,2070,true,#c8b8a2,0.6,0,1000,,,,25.5000,m2,10,,";
+export const MATERIAL_CSV_TEMPLATE = "name,code,kind,thickness_mm,sheet_length_mm,sheet_width_mm,has_grain,color,roughness,metalness,texture_scale_mm,image_url,normal_url,roughness_url,price,unit,waste_pct,valid_from,supplier\nVoorbeeld eik,OAK-18,board,18,2800,2070,true,#c8b8a2,0.6,0,1000,,,,25.5000,m2,10,,";

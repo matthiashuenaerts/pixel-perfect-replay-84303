@@ -1,3 +1,4 @@
+import { tr, tx } from "@/lib/i18n";
 import { pageMeta } from "@/lib/seo";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -19,7 +20,7 @@ import { MATERIAL_CSV_TEMPLATE, materialCsvRows } from "@/lib/material-csv";
 import { useActiveOrg } from "@/lib/org";
 
 export const Route = createFileRoute("/_authenticated/materials")({
-  head: () => ({ meta: [...pageMeta("Materials", "Manage boards, fronts, worktops, textures and material prices in KitchenFlow.")] }),
+  head: () => ({ meta: [...pageMeta(tr("Materials"), tr("Manage boards, fronts, worktops, textures and material prices in KitchenFlow."))] }),
   validateSearch: (s: Record<string, unknown>): { q?: string; kind?: string; scope?: string } => ({ ...(typeof s["q"] === "string" ? { q: s["q"] } : {}), ...(typeof s["kind"] === "string" ? { kind: s["kind"] } : {}), ...(typeof s["scope"] === "string" ? { scope: s["scope"] } : {}) }),
   component: Materials,
 });
@@ -60,7 +61,7 @@ function Materials() {
   });
 
   async function readCsv(file: File) {
-    try { setImportRows(materialCsvRows(await file.text(), sup.data ?? [], costs)); } catch (e) { toast.error(e instanceof Error ? e.message : "Could not read CSV"); }
+    try { setImportRows(materialCsvRows(await file.text(), sup.data ?? [], costs, (mats.data ?? []).filter((m) => m.organization_id === orgId && m.code).map((m) => m.code ?? ""))); } catch (e) { toast.error(e instanceof Error ? e.message : tr("Could not read CSV")); }
     if (fileRef.current) fileRef.current.value = "";
   }
   async function importCsv() {
@@ -70,17 +71,18 @@ function Materials() {
       const { data, error } = await supabase.rpc("import_materials_csv", { _org: orgId, _rows: importRows });
       if (error) throw error;
       await qc.invalidateQueries({ queryKey: ["lib", "materials"] });
-      toast.success(`Imported ${data} materials`); setImportRows(null);
-    } catch (e) { toast.error(e instanceof Error ? e.message : "Import failed; no materials were added"); } finally { setBusy(false); }
+      const done = (data ?? {}) as { created?: number; updated?: number };
+      toast.success(tr`${done.created ?? 0} new materials added, ${done.updated ?? 0} prices updated`); setImportRows(null);
+    } catch (e) { toast.error(e instanceof Error ? e.message : tr("Import failed; no materials were added")); } finally { setBusy(false); }
   }
 
   async function upload(slot: "albedo_path" | "normal_path" | "roughness_path", file: File) {
     try {
       const img = await new Promise<HTMLImageElement>((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = URL.createObjectURL(file); });
-      if (img.width > 4096 || img.height > 4096) { toast.error("Textures can be at most 4096 × 4096 px"); return; }
+      if (img.width > 4096 || img.height > 4096) { toast.error(tr("Textures can be at most 4096 × 4096 px")); return; }
       const path = await uploadLibraryFile(orgId, "textures", file);
       setForm((f) => (f ? { ...f, [slot]: path } : f));
-    } catch (e) { toast.error(e instanceof Error ? e.message : "Upload failed"); }
+    } catch (e) { toast.error(e instanceof Error ? e.message : tr("Upload failed")); }
   }
 
   async function save() {
@@ -88,12 +90,12 @@ function Materials() {
     const dec = (v: string, label: string, min = 0, max = Infinity) => {
       const n = Number(v.replace(",", "."));
       if (v.trim() === "" ) return null;
-      if (Number.isNaN(n) || n < min || n > max) throw new Error(`${label} is not valid`);
+      if (Number.isNaN(n) || n < min || n > max) throw new Error(tr`${label} is not valid`);
       return n;
     };
     try {
       for (const slot of ["albedo_path", "normal_path", "roughness_path"] as const) validateImageReference(form[slot]);
-      if (!form.name.trim()) throw new Error("Name is required");
+      if (!form.name.trim()) throw new Error(tr("Name is required"));
       const m = {
         organization_id: orgId, name: form.name.trim(), code: form.code || null, kind: form.kind, supplier_id: form.supplier_id || null,
         thickness_mm: dec(form.thickness_mm, "Thickness"), sheet_length_mm: dec(form.sheet_length_mm, "Sheet length"), sheet_width_mm: dec(form.sheet_width_mm, "Sheet width"),
@@ -111,9 +113,9 @@ function Materials() {
       }
       await qc.invalidateQueries({ queryKey: ["lib", "materials"] });
       setForm(null);
-      toast.success("Material saved");
+      toast.success(tr("Material saved"));
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Could not save");
+      toast.error(typeof e === "object" && e && "code" in e && e.code === "23505" ? tr("This code is already used by another material") : e instanceof Error ? e.message : tr("Could not save"));
     } finally { setBusy(false); }
   }
 
@@ -121,36 +123,36 @@ function Materials() {
 
   return (
     <>
-      <PageHeader title="Materials" description="Boards, fronts, worktops, edge banding, glass and metal — with PBR textures and prices.">
+      <PageHeader title={tr("Materials")} description={tr("Boards, fronts, worktops, edge banding, glass and metal — with PBR textures and prices.")}>
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" size="sm" onClick={() => download("materials-template.csv", MATERIAL_CSV_TEMPLATE)}><Download /> CSV template</Button>
-          <Button variant="outline" size="sm" onClick={() => download("materials.csv", toCsv(list.map((m) => ({ name: m.name, code: m.code, kind: m.kind, thickness_mm: m.thickness_mm, sheet_length_mm: m.sheet_length_mm, sheet_width_mm: m.sheet_width_mm, has_grain: m.has_grain, color: m.color, roughness: m.roughness, metalness: m.metalness, texture_scale_mm: m.texture_scale_mm, albedo_path: m.albedo_path, normal_path: m.normal_path, roughness_path: m.roughness_path, supplier: sup.data?.find((s) => s.id === m.supplier_id)?.name ?? "", ...(costs ? { price: m.price?.price, unit: m.price?.unit, waste_pct: m.price?.waste_pct, valid_from: m.price?.valid_from } : {}) }))))}><Download /> Export CSV</Button>
-          {manage && <><Button variant="outline" size="sm" disabled={busy || sup.isLoading} onClick={() => fileRef.current?.click()}><Upload /> Import CSV</Button><input ref={fileRef} type="file" accept=".csv,text/csv" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) void readCsv(f); }} /><Button size="sm" onClick={() => setForm({ ...empty })}><Plus /> New material</Button></>}
+          <Button variant="outline" size="sm" onClick={() => download("materials-template.csv", MATERIAL_CSV_TEMPLATE)}><Download /> {tr("CSV template")}</Button>
+          <Button variant="outline" size="sm" onClick={() => download("materials.csv", toCsv(list.map((m) => ({ name: m.name, code: m.code, kind: m.kind, thickness_mm: m.thickness_mm, sheet_length_mm: m.sheet_length_mm, sheet_width_mm: m.sheet_width_mm, has_grain: m.has_grain, color: m.color, roughness: m.roughness, metalness: m.metalness, texture_scale_mm: m.texture_scale_mm, albedo_path: m.albedo_path, normal_path: m.normal_path, roughness_path: m.roughness_path, supplier: sup.data?.find((s) => s.id === m.supplier_id)?.name ?? "", ...(costs ? { price: m.price?.price, unit: m.price?.unit, waste_pct: m.price?.waste_pct, valid_from: m.price?.valid_from } : {}) }))))}><Download /> {tr("Export CSV")}</Button>
+          {manage && <><Button variant="outline" size="sm" disabled={busy || sup.isLoading} onClick={() => fileRef.current?.click()}><Upload /> {tr("Import CSV")}</Button><input ref={fileRef} type="file" accept=".csv,text/csv" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) void readCsv(f); }} /><Button size="sm" onClick={() => setForm({ ...empty })}><Plus /> {tr("New material")}</Button></>}
         </div>
       </PageHeader>
       <div className="mb-4 grid gap-3 sm:grid-cols-[minmax(0,1fr)_180px]">
-        <div className="relative"><Search className="absolute left-3 top-2.5 size-4 text-muted-foreground" /><Input aria-label="Search materials" placeholder="Search name or code" className="pl-9" value={q} onChange={(e) => filter({ q: e.target.value })} /></div>
-        <Select value={scope} onValueChange={(v) => filter({ scope: v })}><SelectTrigger aria-label="Material source"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">All materials</SelectItem><SelectItem value="mine">My materials</SelectItem><SelectItem value="starter">Starter materials</SelectItem></SelectContent></Select>
+        <div className="relative"><Search className="absolute left-3 top-2.5 size-4 text-muted-foreground" /><Input aria-label={tr("Search materials")} placeholder={tr("Search name or code")} className="pl-9" value={q} onChange={(e) => filter({ q: e.target.value })} /></div>
+        <Select value={scope} onValueChange={(v) => filter({ scope: v })}><SelectTrigger aria-label={tr("Material source")}><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">{tr("All materials")}</SelectItem><SelectItem value="mine">{tr("My materials")}</SelectItem><SelectItem value="starter">{tr("Starter materials")}</SelectItem></SelectContent></Select>
       </div>
       <div className="mb-4 flex flex-wrap gap-2">
-        {["all", ...KINDS].map((k) => <Button key={k} size="sm" variant={kind === k ? "default" : "outline"} onClick={() => filter({ kind: k })} className="capitalize">{k}</Button>)}
+        {["all", ...KINDS].map((k) => <Button key={k} size="sm" variant={kind === k ? "default" : "outline"} onClick={() => filter({ kind: k })} className="capitalize">{tr(k)}</Button>)}
       </div>
-      <p className="mb-3 text-sm text-muted-foreground">{list.length} materials</p>
-      {mats.isLoading && <p className="text-muted-foreground">Loading materials…</p>}
-      {mats.isError && <Card className="p-6">Could not load materials. <Button variant="outline" onClick={() => mats.refetch()}>Retry</Button></Card>}
-      {mats.isSuccess && !list.length && <Card className="p-8 text-center text-muted-foreground">No materials match your filters.</Card>}
+      <p className="mb-3 text-sm text-muted-foreground">{tx(list.length)} {tr("materials")}</p>
+      {mats.isLoading && <p className="text-muted-foreground">{tr("Loading materials…")}</p>}
+      {mats.isError && <Card className="p-6">{tr("Could not load materials.")} <Button variant="outline" onClick={() => mats.refetch()}>{tr("Retry")}</Button></Card>}
+      {mats.isSuccess && !list.length && <Card className="p-8 text-center text-muted-foreground">{tr("No materials match your filters.")}</Card>}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
         {list.map((m) => (
           <Card key={m.id} className="overflow-hidden">
             <Swatch m={m} />
             <div className="space-y-1 p-4">
-              <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2"><p className="truncate font-medium">{m.name}</p><Badge variant={m.organization_id ? "default" : "secondary"}>{m.organization_id ? "Mine" : "Starter"}</Badge></div>
-              <p className="text-xs text-muted-foreground capitalize">{m.kind}{m.code ? ` · ${m.code}` : ""}{m.thickness_mm ? ` · ${m.thickness_mm} mm` : ""}{m.has_grain ? " · grain" : ""}</p>
-              {costs && m.price && <p className="text-sm">€ {Number(m.price.price).toFixed(2)} / {m.price.unit} <span className="text-xs text-muted-foreground">+{Number(m.price.waste_pct)}% waste</span></p>}
+              <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2"><p className="truncate font-medium">{tx(m.name)}</p><Badge variant={m.organization_id ? "default" : "secondary"}>{m.organization_id ? tr("Mine") : tr("Starter")}</Badge></div>
+              <p className="text-xs text-muted-foreground capitalize">{tx(m.kind)}{m.code ? ` · ${m.code}` : ""}{m.thickness_mm ? tr` · ${m.thickness_mm} mm` : ""}{m.has_grain ? tr(" · grain") : ""}</p>
+              {costs && m.price && <p className="text-sm">€ {Number(m.price.price).toFixed(2)} / {tx(m.price.unit)} <span className="text-xs text-muted-foreground">+{Number(m.price.waste_pct)}{tr("% waste")}</span></p>}
               {manage && (
                 <div className="pt-1">
-                  {m.organization_id ? <Button size="sm" variant="ghost" className="px-0" onClick={() => setForm(fromMaterial(m, false))}><Pencil /> Edit</Button>
-                    : <Button size="sm" variant="ghost" className="px-0" onClick={() => setForm(fromMaterial(m, true))}><Copy /> Copy to my materials</Button>}
+                  {m.organization_id ? <Button size="sm" variant="ghost" className="px-0" onClick={() => setForm(fromMaterial(m, false))}><Pencil /> {tr("Edit")}</Button>
+                    : <Button size="sm" variant="ghost" className="px-0" onClick={() => setForm(fromMaterial(m, true))}><Copy /> {tr("Copy to my materials")}</Button>}
                 </div>
               )}
             </div>
@@ -159,57 +161,57 @@ function Materials() {
       </div>
 
       <Dialog open={!!importRows} onOpenChange={(open) => !open && !busy && setImportRows(null)}>
-        <DialogContent className="sm:max-w-2xl"><DialogHeader><DialogTitle>Import materials</DialogTitle></DialogHeader>
-          <p className="text-sm text-muted-foreground">{importRows?.length} new materials. Existing materials will not be changed. Images stay linked to their URLs. The entire import succeeds or no rows are added.</p>
-          <div className="max-h-72 overflow-auto rounded-md border border-border"><table className="w-full text-left text-sm"><thead className="bg-muted"><tr><th className="p-3">Name</th><th>Code</th><th>Type</th><th>Thickness</th></tr></thead><tbody>{importRows?.slice(0, 20).map((r, i) => <tr key={i} className="border-t border-border"><td className="p-3">{r.name}</td><td>{r.code || "—"}</td><td>{r.kind}</td><td>{r.thickness_mm} mm</td></tr>)}</tbody></table></div>
-          {(importRows?.length ?? 0) > 20 && <p className="text-xs text-muted-foreground">Showing the first 20 rows.</p>}
-          <DialogFooter><Button variant="outline" disabled={busy} onClick={() => setImportRows(null)}>Cancel</Button><Button disabled={busy} onClick={importCsv}>{busy ? "Importing…" : "Import materials"}</Button></DialogFooter>
+        <DialogContent className="sm:max-w-2xl"><DialogHeader><DialogTitle>{tr("Import materials")}</DialogTitle></DialogHeader>
+          <p className="text-sm text-muted-foreground">{tr`${importRows?.filter((r) => !r.existing).length ?? 0} new materials and ${importRows?.filter((r) => r.existing).length ?? 0} price updates.`} {tr("The code is the key: for a code you already have only the price is overwritten, the rest of the material stays as it is. The entire import succeeds or nothing changes.")}</p>
+          <div className="max-h-72 overflow-auto rounded-md border border-border"><table className="w-full text-left text-sm"><thead className="bg-muted"><tr><th className="p-3">{tr("Code")}</th><th>{tr("Name")}</th><th>{tr("Price")}</th><th>{tr("Action")}</th></tr></thead><tbody>{importRows?.slice(0, 20).map((r, i) => <tr key={i} className="border-t border-border"><td className="p-3 font-mono">{r.code}</td><td>{r.name || "—"}</td><td className="font-mono">{r.price ?? "—"}</td><td>{r.existing ? tr("Price update") : tr("New")}</td></tr>)}</tbody></table></div>
+          {(importRows?.length ?? 0) > 20 && <p className="text-xs text-muted-foreground">{tr("Showing the first 20 rows.")}</p>}
+          <DialogFooter><Button variant="outline" disabled={busy} onClick={() => setImportRows(null)}>{tr("Cancel")}</Button><Button disabled={busy} onClick={importCsv}>{busy ? tr("Importing…") : tr("Import materials")}</Button></DialogFooter>
         </DialogContent>
       </Dialog>
       <Dialog open={!!form} onOpenChange={(o) => !o && setForm(null)}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
-          <DialogHeader><DialogTitle>{form?.id ? "Edit material" : "New material"}</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>{form?.id ? tr("Edit material") : tr("New material")}</DialogTitle></DialogHeader>
           {form && (
             <div className="grid gap-4 sm:grid-cols-2">
-              <F l="Name" id="m-name"><Input id="m-name" value={form.name} onChange={set("name")} /></F>
-              <F l="Code" id="m-code"><Input id="m-code" value={form.code} onChange={set("code")} /></F>
-              <F l="Type" id="m-kind">
+              <F l={tr("Name")} id="m-name"><Input id="m-name" value={form.name} onChange={set("name")} /></F>
+              <F l={tr("Code")} id="m-code"><Input id="m-code" value={form.code} onChange={set("code")} /></F>
+              <F l={tr("Type")} id="m-kind">
                 <Select value={form.kind} onValueChange={(v) => setForm({ ...form, kind: v })}><SelectTrigger id="m-kind" className="capitalize"><SelectValue /></SelectTrigger>
-                  <SelectContent>{KINDS.map((k) => <SelectItem key={k} value={k} className="capitalize">{k}</SelectItem>)}</SelectContent></Select>
+                  <SelectContent>{KINDS.map((k) => <SelectItem key={k} value={k} className="capitalize">{tr(k)}</SelectItem>)}</SelectContent></Select>
               </F>
-              <F l="Supplier" id="m-sup">
+              <F l={tr("Supplier")} id="m-sup">
                 <Select value={form.supplier_id || "__none"} onValueChange={(v) => setForm({ ...form, supplier_id: v === "__none" ? "" : v })}><SelectTrigger id="m-sup"><SelectValue /></SelectTrigger>
-                  <SelectContent><SelectItem value="__none">None</SelectItem>{sup.data?.map((s) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}</SelectContent></Select>
+                  <SelectContent><SelectItem value="__none">{tr("None")}</SelectItem>{sup.data?.map((s) => <SelectItem key={s.id} value={s.id}>{tx(s.name)}</SelectItem>)}</SelectContent></Select>
               </F>
-              <F l="Thickness (mm)" id="m-th"><Input id="m-th" inputMode="decimal" value={form.thickness_mm} onChange={set("thickness_mm")} /></F>
+              <F l={tr("Thickness (mm)")} id="m-th"><Input id="m-th" inputMode="decimal" value={form.thickness_mm} onChange={set("thickness_mm")} /></F>
               <div className="grid grid-cols-2 gap-2">
-                <F l="Sheet length" id="m-sl"><Input id="m-sl" inputMode="numeric" value={form.sheet_length_mm} onChange={set("sheet_length_mm")} /></F>
-                <F l="Sheet width" id="m-sw"><Input id="m-sw" inputMode="numeric" value={form.sheet_width_mm} onChange={set("sheet_width_mm")} /></F>
+                <F l={tr("Sheet length")} id="m-sl"><Input id="m-sl" inputMode="numeric" value={form.sheet_length_mm} onChange={set("sheet_length_mm")} /></F>
+                <F l={tr("Sheet width")} id="m-sw"><Input id="m-sw" inputMode="numeric" value={form.sheet_width_mm} onChange={set("sheet_width_mm")} /></F>
               </div>
-              <div className="flex items-center gap-3"><Switch id="m-grain" checked={form.has_grain} onCheckedChange={(v) => setForm({ ...form, has_grain: v })} /><Label htmlFor="m-grain">Has grain direction</Label></div>
-              <F l="Base colour" id="m-col"><div className="flex gap-2"><input aria-label="Pick colour" type="color" value={form.color} onChange={set("color")} className="h-9 w-12 rounded border border-input" /><Input id="m-col" value={form.color} onChange={set("color")} /></div></F>
-              <F l="Roughness (0–1)" id="m-r"><Input id="m-r" inputMode="decimal" value={form.roughness} onChange={set("roughness")} /></F>
-              <F l="Metalness (0–1)" id="m-mt"><Input id="m-mt" inputMode="decimal" value={form.metalness} onChange={set("metalness")} /></F>
-              <F l="Texture real-world size (mm)" id="m-ts"><Input id="m-ts" inputMode="numeric" value={form.texture_scale_mm} onChange={set("texture_scale_mm")} /></F>
+              <div className="flex items-center gap-3"><Switch id="m-grain" checked={form.has_grain} onCheckedChange={(v) => setForm({ ...form, has_grain: v })} /><Label htmlFor="m-grain">{tr("Has grain direction")}</Label></div>
+              <F l={tr("Base colour")} id="m-col"><div className="flex gap-2"><input aria-label={tr("Pick colour")} type="color" value={form.color} onChange={set("color")} className="h-9 w-12 rounded border border-input" /><Input id="m-col" value={form.color} onChange={set("color")} /></div></F>
+              <F l={tr("Roughness (0–1)")} id="m-r"><Input id="m-r" inputMode="decimal" value={form.roughness} onChange={set("roughness")} /></F>
+              <F l={tr("Metalness (0–1)")} id="m-mt"><Input id="m-mt" inputMode="decimal" value={form.metalness} onChange={set("metalness")} /></F>
+              <F l={tr("Texture real-world size (mm)")} id="m-ts"><Input id="m-ts" inputMode="numeric" value={form.texture_scale_mm} onChange={set("texture_scale_mm")} /></F>
               <div className="sm:col-span-2 grid gap-3 sm:grid-cols-3">
                 {(["albedo_path", "normal_path", "roughness_path"] as const).map((s) => (
-                  <TextureSlot key={s} label={s === "albedo_path" ? "Colour map" : s === "normal_path" ? "Normal map" : "Roughness map"} path={form[s]} onFile={(file) => upload(s, file)} onClear={() => setForm({ ...form, [s]: null })} onUrl={(value) => setForm({ ...form, [s]: value || null })} />
+                  <TextureSlot key={s} label={s === "albedo_path" ? tr("Colour map") : s === "normal_path" ? tr("Normal map") : tr("Roughness map")} path={form[s]} onFile={(file) => upload(s, file)} onClear={() => setForm({ ...form, [s]: null })} onUrl={(value) => setForm({ ...form, [s]: value || null })} />
                 ))}
               </div>
               {costs && (
                 <>
-                  <F l="Price (€)" id="m-p"><Input id="m-p" inputMode="decimal" value={form.price} onChange={set("price")} /></F>
-                  <F l="Price unit" id="m-u">
+                  <F l={tr("Price (€)")} id="m-p"><Input id="m-p" inputMode="decimal" value={form.price} onChange={set("price")} /></F>
+                  <F l={tr("Price unit")} id="m-u">
                     <Select value={form.unit} onValueChange={(v) => setForm({ ...form, unit: v })}><SelectTrigger id="m-u"><SelectValue /></SelectTrigger>
-                      <SelectContent>{UNITS.map((u) => <SelectItem key={u} value={u}>{u === "m2" ? "per m²" : `per ${u}`}</SelectItem>)}</SelectContent></Select>
+                      <SelectContent>{UNITS.map((u) => <SelectItem key={u} value={u}>{u === "m2" ? tr("per m²") : tr`per ${u}`}</SelectItem>)}</SelectContent></Select>
                   </F>
-                  <F l="Waste / offcut (%)" id="m-w"><Input id="m-w" inputMode="decimal" value={form.waste_pct} onChange={set("waste_pct")} /></F>
-                  <F l="Price valid from" id="m-vf"><Input id="m-vf" type="date" value={form.valid_from} onChange={set("valid_from")} /></F>
+                  <F l={tr("Waste / offcut (%)")} id="m-w"><Input id="m-w" inputMode="decimal" value={form.waste_pct} onChange={set("waste_pct")} /></F>
+                  <F l={tr("Price valid from")} id="m-vf"><Input id="m-vf" type="date" value={form.valid_from} onChange={set("valid_from")} /></F>
                 </>
               )}
             </div>
           )}
-          <DialogFooter><Button variant="outline" onClick={() => setForm(null)}>Cancel</Button><Button onClick={save} disabled={busy}>Save</Button></DialogFooter>
+          <DialogFooter><Button variant="outline" onClick={() => setForm(null)}>{tr("Cancel")}</Button><Button onClick={save} disabled={busy}>{tr("Save")}</Button></DialogFooter>
         </DialogContent>
       </Dialog>
     </>
@@ -225,17 +227,17 @@ function TextureSlot({ label, path, onFile, onClear, onUrl }: { label: string; p
   const url = useSignedUrl(path);
   return (
     <div className="space-y-1.5">
-      <p className="text-sm font-medium">{label}</p>
+      <p className="text-sm font-medium">{tx(label)}</p>
       <div className="h-20 rounded-md border border-dashed border-border bg-muted" style={url.data ? { background: `url(${url.data}) center/cover` } : undefined} />
-      <Input aria-label={`${label} image URL`} placeholder="https://… image URL" value={path && !/^[0-9a-f-]{36}\//i.test(path) ? path : ""} onChange={(e) => onUrl(e.target.value.trim())} />
+      <Input aria-label={tr`${label} image URL`} placeholder={tr("https://… image URL")} value={path && !/^[0-9a-f-]{36}\//i.test(path) ? path : ""} onChange={(e) => onUrl(e.target.value.trim())} />
       <div className="flex gap-2">
-        <label className="inline-flex cursor-pointer items-center gap-1 text-xs hover:underline"><Upload className="size-3" /> Upload<input type="file" accept="image/*" className="sr-only" onChange={(e) => { const f = e.target.files?.[0]; if (f) onFile(f); e.target.value = ""; }} /></label>
-        {path && <button type="button" className="text-xs text-muted-foreground hover:underline" onClick={onClear}>Remove</button>}
+        <label className="inline-flex cursor-pointer items-center gap-1 text-xs hover:underline"><Upload className="size-3" /> {tr("Upload")}<input type="file" accept="image/*" className="sr-only" onChange={(e) => { const f = e.target.files?.[0]; if (f) onFile(f); e.target.value = ""; }} /></label>
+        {path && <button type="button" className="text-xs text-muted-foreground hover:underline" onClick={onClear}>{tr("Remove")}</button>}
       </div>
     </div>
   );
 }
 
 function F({ l, id, children }: { l: string; id: string; children: React.ReactNode }) {
-  return <div className="space-y-1.5"><Label htmlFor={id}>{l}</Label>{children}</div>;
+  return <div className="space-y-1.5"><Label htmlFor={id}>{tx(l)}</Label>{children}</div>;
 }

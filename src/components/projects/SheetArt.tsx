@@ -1,3 +1,4 @@
+import { tr, tx } from "@/lib/i18n";
 import { cabinetName } from "@/lib/planner/cabinet";
 import type { Placed, Point, Room, SheetEntity, Viewport, Wall } from "@/lib/planner/model";
 import { distance, footprint, itemCenter } from "@/lib/planner/geometry";
@@ -24,7 +25,7 @@ export function Dim({ a, b, n, off, k, text, color = INK }: { a: Point; b: Point
       {[a, b].map((p, i) => <line key={i} x1={p.x + n.x * k} y1={p.y + n.y * k} x2={p.x + n.x * e} y2={p.y + n.y * e} />)}
       {[A, B].map((p, i) => <line key={i} x1={p.x - t} y1={p.y + t} x2={p.x + t} y2={p.y - t} strokeWidth={0.35 * k} />)}
       <text x={mid.x} y={mid.y} transform={`rotate(${ang} ${mid.x} ${mid.y})`} fontSize={(len < 9 * k ? 1.8 : 2.4) * k} textAnchor="middle" dominantBaseline="central" stroke="none" fill={color}>
-        {text || Math.round(len)}
+        {tx(text) || Math.round(len)}
       </text>
     </g>
   );
@@ -36,7 +37,7 @@ export function Balloon({ p, n, k }: { p: Point; n: number; k: number }) {
   return (
     <g>
       <circle cx={p.x} cy={p.y} r={2.6 * k} fill={PAPER} strokeWidth={0.25 * k} />
-      <text x={p.x} y={p.y} fontSize={2.6 * k} textAnchor="middle" dominantBaseline="central" stroke="none" fill={INK}>{n}</text>
+      <text x={p.x} y={p.y} fontSize={2.6 * k} textAnchor="middle" dominantBaseline="central" stroke="none" fill={INK}>{tx(n)}</text>
     </g>
   );
 }
@@ -67,7 +68,7 @@ export function PlanArt({ room, items, nums, k, dims = true, numbers = true }: {
         return mark ? (
           <g key={f.id}>
             <circle cx={f.x} cy={f.y} r={1.8 * k} fill={PAPER} />
-            <text x={f.x} y={f.y} fontSize={2.2 * k} textAnchor="middle" dominantBaseline="central" stroke="none" fill={INK}>{mark}</text>
+            <text x={f.x} y={f.y} fontSize={2.2 * k} textAnchor="middle" dominantBaseline="central" stroke="none" fill={INK}>{tx(mark)}</text>
           </g>
         ) : (
           <rect key={f.id} x={f.x} y={f.y} width={f.width} height={f.depth} transform={`rotate(${f.rotation} ${f.x} ${f.y})`} fill="#d4d4d4" />
@@ -194,7 +195,7 @@ export function TableArt({ rows, nums, w }: { rows: Placed[]; nums: Map<string, 
           <line x1={0} y1={8 + 6 * (r + 1)} x2={w} y2={8 + 6 * (r + 1)} stroke={SOFT} strokeWidth={0.12} />
         </g>
       ))}
-      {rows.length === 0 && <text x={1} y={13} fill={SOFT}>No cabinets placed in this room yet.</text>}
+      {rows.length === 0 && <text x={1} y={13} fill={SOFT}>{tr("No cabinets placed in this room yet.")}</text>}
     </g>
   );
 }
@@ -226,13 +227,13 @@ function DimSeg({ e, a, b, base, k, color, hit }: { e: SheetEntity; a: Point; b:
       <line x1={A.x} y1={A.y} x2={B.x} y2={B.y} />
       {ext(a, A)}{ext(b, B)}
       {[A, B].map((p, i) => <line key={i} x1={p.x - t} y1={p.y + t} x2={p.x + t} y2={p.y - t} strokeWidth={e.weight * 1.4 * k} />)}
-      <text x={mid.x} y={mid.y} transform={`rotate(${ang} ${mid.x} ${mid.y})`} fontSize={size} textAnchor="middle" dominantBaseline="central" stroke="none" fill={color}>{e.text || label(len)}</text>
+      <text x={mid.x} y={mid.y} transform={`rotate(${ang} ${mid.x} ${mid.y})`} fontSize={size} textAnchor="middle" dominantBaseline="central" stroke="none" fill={color}>{tx(e.text) || label(len)}</text>
       {hit && <line x1={A.x} y1={A.y} x2={B.x} y2={B.y} stroke="transparent" strokeWidth={5 * k} />}
     </g>
   );
 }
 function Lines({ text, x, y, size, color, anchor = "start" }: { text: string; x: number; y: number; size: number; color: string; anchor?: "start" | "middle" | "end" }) {
-  return <text x={x} y={y} fontSize={size} textAnchor={anchor} stroke="none" fill={color}>{text.split("\n").map((line, i) => <tspan key={i} x={x} dy={i ? size * 1.25 : 0}>{line || " "}</tspan>)}</text>;
+  return <text x={x} y={y} fontSize={size} textAnchor={anchor} stroke="none" fill={color}>{text.split("\n").map((line, i) => <tspan key={i} x={x} dy={i ? size * 1.25 : 0}>{tx(line) || " "}</tspan>)}</text>;
 }
 function cloudPath(a: Point, b: Point, chord: number) {
   const x0 = Math.min(a.x, b.x), x1 = Math.max(a.x, b.x), y0 = Math.min(a.y, b.y), y1 = Math.max(a.y, b.y);
@@ -266,8 +267,8 @@ export function EntityArt({ e, k, img, picked = false, hit = false, tint }: { e:
     case "balloon": {
       const r = (e.size * 0.95 + 0.9) * k, target = e.pts[1], d = target ? unit(a, target) : null;
       const shape = e.style === "square" ? <rect x={a.x - r} y={a.y - r} width={2 * r} height={2 * r} fill={PAPER} stroke={color} strokeWidth={e.weight * k} /> : e.style === "hexagon" ? <polygon points={Array.from({ length: 6 }, (_, i) => `${a.x + r * 1.1 * Math.cos((i * Math.PI) / 3)},${a.y + r * 1.1 * Math.sin((i * Math.PI) / 3)}`).join(" ")} fill={PAPER} stroke={color} strokeWidth={e.weight * k} /> : <circle cx={a.x} cy={a.y} r={r} fill={PAPER} stroke={color} strokeWidth={e.weight * k} />;
-      return <g>{target && d && distance(a, target) > r && <><line x1={a.x + d.x * r} y1={a.y + d.y * r} x2={target.x} y2={target.y} stroke={color} strokeWidth={e.weight * k} /><circle cx={target.x} cy={target.y} r={0.5 * k} fill={color} stroke="none" /></>}{shape}<text x={a.x} y={a.y} fontSize={size} textAnchor="middle" dominantBaseline="central" stroke="none" fill={color}>{e.text}</text>{hit && target && <line x1={a.x} y1={a.y} x2={target.x} y2={target.y} {...wide} />}</g>;
+      return <g>{target && d && distance(a, target) > r && <><line x1={a.x + d.x * r} y1={a.y + d.y * r} x2={target.x} y2={target.y} stroke={color} strokeWidth={e.weight * k} /><circle cx={target.x} cy={target.y} r={0.5 * k} fill={color} stroke="none" /></>}{tx(shape)}<text x={a.x} y={a.y} fontSize={size} textAnchor="middle" dominantBaseline="central" stroke="none" fill={color}>{tx(e.text)}</text>{hit && target && <line x1={a.x} y1={a.y} x2={target.x} y2={target.y} {...wide} />}</g>;
     }
-    case "image": return <g>{img ? <image href={img} x={x} y={y} width={w} height={h} preserveAspectRatio="xMidYMid meet" /> : <><rect x={x} y={y} width={w} height={h} fill="#f1f1f1" stroke={SOFT} strokeWidth={0.2 * k} /><text x={x + w / 2} y={y + h / 2} fontSize={3 * k} textAnchor="middle" dominantBaseline="central" stroke="none" fill={SOFT}>Loading picture…</text></>}{(picked || e.fill !== "none") && <rect x={x} y={y} width={w} height={h} fill="none" stroke={color} strokeWidth={e.weight * k} />}{hit && <rect x={x} y={y} width={w} height={h} fill="transparent" stroke="none" />}</g>;
+    case "image": return <g>{img ? <image href={img} x={x} y={y} width={w} height={h} preserveAspectRatio="xMidYMid meet" /> : <><rect x={x} y={y} width={w} height={h} fill="#f1f1f1" stroke={SOFT} strokeWidth={0.2 * k} /><text x={x + w / 2} y={y + h / 2} fontSize={3 * k} textAnchor="middle" dominantBaseline="central" stroke="none" fill={SOFT}>{tr("Loading picture…")}</text></>}{(picked || e.fill !== "none") && <rect x={x} y={y} width={w} height={h} fill="none" stroke={color} strokeWidth={e.weight * k} />}{hit && <rect x={x} y={y} width={w} height={h} fill="transparent" stroke="none" />}</g>;
   }
 }

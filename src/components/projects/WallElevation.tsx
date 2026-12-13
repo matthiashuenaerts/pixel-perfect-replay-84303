@@ -1,3 +1,4 @@
+import { tr, tx } from "@/lib/i18n";
 import type { Room, Placed } from "@/lib/planner/model";
 import { cabinetName } from "@/lib/planner/cabinet";
 import { distance, projectOnWall } from "@/lib/planner/geometry";
@@ -22,7 +23,7 @@ export function WallElevation({
 }) {
   const [wallId, setWallId] = useState(room.walls[0]?.id ?? "");
   const wall = room.walls.find((w) => w.id === wallId) ?? room.walls[0];
-  if (!wall) return <div className="p-8 text-muted-foreground">No walls in this room.</div>;
+  if (!wall) return <div className="p-8 text-muted-foreground">{tr("No walls in this room.")}</div>;
   const length = distance(wall.a, wall.b);
   const dx = (wall.b.x - wall.a.x) / length,
     dy = (wall.b.y - wall.a.y) / length;
@@ -37,9 +38,7 @@ export function WallElevation({
         </SelectTrigger>
         <SelectContent>
           {room.walls.map((w, i) => (
-            <SelectItem key={w.id} value={w.id}>
-              Wall {i + 1} · {Math.round(distance(w.a, w.b))} mm
-            </SelectItem>
+            <SelectItem key={w.id} value={w.id}>{tr("Wall")} {i + 1} · {Math.round(distance(w.a, w.b))} {tr("mm")}</SelectItem>
           ))}
         </SelectContent>
       </Select>
@@ -47,7 +46,7 @@ export function WallElevation({
         viewBox={`-200 -200 ${length + 400} ${room.height + 500}`}
         className="mt-4 h-[560px] w-full"
         role="img"
-        aria-label="Wall elevation"
+        aria-label={tr("Wall elevation")}
       >
         <rect
           width={length}
@@ -76,7 +75,7 @@ export function WallElevation({
                 if (e.key === "Enter") onSelect(i.id);
               }}
               role="button"
-              aria-label={`Select ${cabinetName(i)}`}
+              aria-label={tr`Select ${cabinetName(i)}`}
             >
               <rect
                 x={x}
@@ -119,7 +118,7 @@ export function WallElevation({
                 className="fill-foreground"
                 fontSize="60"
               >
-                {i.w}
+                {tx(i.w)}
               </text>
             </g>
           );
@@ -131,8 +130,7 @@ export function WallElevation({
           className="fill-muted-foreground"
           fontSize="70"
         >
-          {Math.round(length)} mm · ceiling {room.height} mm
-        </text>
+          {Math.round(length)} {tr("mm · ceiling")} {tx(room.height)} {tr("mm")}</text>
       </svg>
     </div>
   );

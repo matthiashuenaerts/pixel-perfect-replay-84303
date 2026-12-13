@@ -1,3 +1,4 @@
+import { tr, tx } from "@/lib/i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Upload, Wrench } from "lucide-react";
 import { toast } from "sonner";
@@ -58,7 +59,7 @@ export function DxfReview({
   }, [drawing, scale, layers, height, thickness, gaps, pairs, tolerance]);
   async function load(f: File) {
     try {
-      if (f.size > 20 * 1024 * 1024) throw new Error("DXF files must be smaller than 20 MB");
+      if (f.size > 20 * 1024 * 1024) throw new Error(tr("DXF files must be smaller than 20 MB"));
       const d = parseDxf(await f.text());
       setFile(f);
       setDrawing(d);
@@ -71,7 +72,7 @@ export function DxfReview({
       setGaps(false);
       setPairs(false);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Could not import DXF");
+      toast.error(e instanceof Error ? e.message : tr("Could not import DXF"));
     }
   }
   const b = room ? bounds(room) : null;
@@ -79,7 +80,7 @@ export function DxfReview({
     <div className="space-y-5">
       <Label className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-input bg-background px-4 py-2 text-sm">
         <Upload className="size-4" />
-        {file?.name ?? "Choose DXF file"}
+        {tx(file?.name) ?? tr("Choose DXF file")}
         <input
           type="file"
           accept=".dxf"
@@ -94,7 +95,7 @@ export function DxfReview({
         <>
           <div className="grid gap-3 sm:grid-cols-3">
             <div>
-              <Label>Drawing units</Label>
+              <Label>{tr("Drawing units")}</Label>
               <Select
                 value={unit}
                 onValueChange={(v) => {
@@ -109,14 +110,14 @@ export function DxfReview({
                 <SelectContent>
                   {Object.keys(DXF_UNITS).map((u) => (
                     <SelectItem key={u} value={u}>
-                      {u}
+                      {tx(u)}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             </div>
             <div>
-              <Label>Millimetres per drawing unit</Label>
+              <Label>{tr("Millimetres per drawing unit")}</Label>
               <Input
                 type="number"
                 min="0.001"
@@ -129,7 +130,7 @@ export function DxfReview({
               />
             </div>
             <div>
-              <Label>Wall thickness (mm)</Label>
+              <Label>{tr("Wall thickness (mm)")}</Label>
               <Input
                 type="number"
                 min="1"
@@ -138,16 +139,14 @@ export function DxfReview({
               />
             </div>
           </div>
-          <p className="text-sm text-muted-foreground">
-            Detected units: {drawing.unit} · {Math.round(b.width)} × {Math.round(b.height)} mm ·{" "}
-            {room.walls.length} wall segments
-          </p>
+          <p className="text-sm text-muted-foreground">{tr("Detected units:")} {tx(drawing.unit)} · {Math.round(b.width)} × {Math.round(b.height)} {tr("mm ·")}{" "}
+            {tx(room.walls.length)} {tr("wall segments")}</p>
           <div className="grid gap-5 md:grid-cols-[minmax(0,1fr)_220px]">
             <svg
               viewBox={`${b.x - 300} ${b.y - 300} ${b.width + 600} ${b.height + 600}`}
               className="h-72 w-full border border-border bg-card"
               role="img"
-              aria-label="DXF import preview"
+              aria-label={tr("DXF import preview")}
             >
               <g fill="none">
                 {room.references.map((r, i) => (
@@ -159,7 +158,7 @@ export function DxfReview({
                         className="fill-muted-foreground"
                         fontSize="100"
                       >
-                        {r.text}
+                        {tx(r.text)}
                       </text>
                     ) : (
                       <polyline
@@ -186,7 +185,7 @@ export function DxfReview({
             <div className="max-h-72 space-y-2 overflow-auto">
               {Object.entries(layers).map(([layer, mode]) => (
                 <div key={layer} className="space-y-1">
-                  <Label className="break-all">{layer}</Label>
+                  <Label className="break-all">{tx(layer)}</Label>
                   <Select
                     value={mode}
                     onValueChange={(v) =>
@@ -197,9 +196,9 @@ export function DxfReview({
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="wall">Walls</SelectItem>
-                      <SelectItem value="reference">Reference drawing</SelectItem>
-                      <SelectItem value="ignore">Ignore</SelectItem>
+                      <SelectItem value="wall">{tr("Walls")}</SelectItem>
+                      <SelectItem value="reference">{tr("Reference drawing")}</SelectItem>
+                      <SelectItem value="ignore">{tr("Ignore")}</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
@@ -207,8 +206,7 @@ export function DxfReview({
             </div>
           </div>
           {drawing.unsupported.length > 0 && (
-            <p className="text-sm text-destructive">
-              Not imported: {drawing.unsupported.join(", ")}
+            <p className="text-sm text-destructive">{tr("Not imported:")} {drawing.unsupported.join(", ")}
             </p>
           )}
           <div className="flex flex-wrap items-center gap-3">
@@ -217,13 +215,11 @@ export function DxfReview({
               variant={pairs ? "secondary" : "outline"}
               onClick={() => setPairs(!pairs)}
             >
-              <Wrench />
-              Wall pairs (
-              {wallPairs(convertDxf(drawing, scale, layers, height, thickness).walls).length})
-              {pairs ? " · merged" : ""}
+              <Wrench />{tr("Wall pairs (")}{tx(wallPairs(convertDxf(drawing, scale, layers, height, thickness).walls).length)})
+              {pairs ? tr(" · merged") : ""}
             </Button>
             <Input
-              aria-label="Gap tolerance in millimetres"
+              aria-label={tr("Gap tolerance in millimetres")}
               className="w-24"
               type="number"
               value={tolerance}
@@ -236,23 +232,18 @@ export function DxfReview({
               variant={gaps ? "secondary" : "outline"}
               onClick={() => setGaps(!gaps)}
             >
-              <Wrench />
-              Fix gaps ({gapEndpoints(room.walls, tolerance).length}){gaps ? " · applied" : ""}
+              <Wrench />{tr("Fix gaps (")}{tx(gapEndpoints(room.walls, tolerance).length)}){gaps ? tr(" · applied") : ""}
             </Button>
           </div>
           <Label className="flex items-start gap-2">
-            <Checkbox checked={confirmed} onCheckedChange={(v) => setConfirmed(v === true)} />I
-            confirm the scale, layers and wall mapping.
-          </Label>
+            <Checkbox checked={confirmed} onCheckedChange={(v) => setConfirmed(v === true)} />{tr("I confirm the scale, layers and wall mapping.")}</Label>
           <Button
             type="button"
             disabled={!confirmed || !room.walls.length || !file || scale <= 0}
             onClick={() => {
               if (file) onConfirm(room, file);
             }}
-          >
-            Use this room
-          </Button>
+          >{tr("Use this room")}</Button>
         </>
       )}
     </div>

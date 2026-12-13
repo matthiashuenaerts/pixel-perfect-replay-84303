@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import type { Annotation, Layout, Placed, Point, Room, SheetEntity, Viewport, Wall } from "./model";
 import { bounds, distance, footprint, itemCenter } from "./geometry";
 
@@ -132,9 +133,9 @@ export function standardLayouts(room: Room, items: Placed[], notes: Annotation[]
   const sheet = (name: string, key: string, vp: Viewport): Layout => ({ ...blankLayout(room.id, name), viewports: [fitViewport(room, items, vp)], entities: carry(key, vp) });
   const walls = room.walls.filter((w) => distance(w.a, w.b) > 1), count = items.filter((i) => i.roomId === room.id).length, rows = tableRows(box.h), pages = Math.max(1, Math.ceil(count / rows));
   return [
-    sheet("Floor plan", "plan", blankViewport(room.id, "plan", box, "Floor plan")),
-    ...walls.map((wall, i) => sheet(`Elevation wall ${i + 1}`, `wall:${wall.id}`, { ...blankViewport(room.id, "wall", box, `Elevation wall ${i + 1}`), wallId: wall.id })),
-    ...Array.from({ length: pages }, (_, i) => sheet(pages > 1 ? `Cabinet list ${i + 1}` : "Cabinet list", `list:${i + 1}`, { ...blankViewport(room.id, "table", box, "Cabinet list"), start: i * rows })),
+    sheet(tr("Floor plan"), "plan", blankViewport(room.id, "plan", box, tr("Floor plan"))),
+    ...walls.map((wall, i) => sheet(tr`Elevation wall ${i + 1}`, `wall:${wall.id}`, { ...blankViewport(room.id, "wall", box, tr`Elevation wall ${i + 1}`), wallId: wall.id })),
+    ...Array.from({ length: pages }, (_, i) => sheet(pages > 1 ? tr`Cabinet list ${i + 1}` : tr("Cabinet list"), `list:${i + 1}`, { ...blankViewport(room.id, "table", box, "Cabinet list"), start: i * rows })),
   ];
 }
 /** A copy of a sheet with fresh ids, its notes still attached to the copied viewports. */

@@ -1,3 +1,4 @@
+import { tr, tx } from "@/lib/i18n";
 import { pageMeta } from "@/lib/seo";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -16,7 +17,7 @@ import { useActiveOrg } from "@/lib/org";
 import { assignableRoles, ROLES, type Role } from "@/lib/permissions";
 
 export const Route = createFileRoute("/_authenticated/team")({
-  head: () => ({ meta: [...pageMeta("Team", "Manage your KitchenFlow team, organization roles and invitations.")] }),
+  head: () => ({ meta: [...pageMeta(tr("Team"), tr("Manage your KitchenFlow team, organization roles and invitations."))] }),
   component: Team,
 });
 
@@ -66,11 +67,11 @@ function Team() {
   async function changeRole(userId: string, r: Role) {
     const { error } = await supabase.rpc("set_member_role", { _org: orgId, _user: userId, _role: r });
     if (error) { toast.error(error.message); return; }
-    toast.success("Role updated");
+    toast.success(tr("Role updated"));
     await refresh();
   }
   async function remove(userId: string) {
-    if (!window.confirm("Remove this member from the organization?")) return;
+    if (!window.confirm(tr("Remove this member from the organization?"))) return;
     const { error } = await supabase.rpc("remove_member", { _org: orgId, _user: userId });
     if (error) { toast.error(error.message); return; }
     await refresh();
@@ -83,31 +84,31 @@ function Team() {
 
   return (
     <>
-      <PageHeader title="Team" description="People in this organization and their roles." />
+      <PageHeader title={tr("Team")} description={tr("People in this organization and their roles.")} />
       {manage && (
         <Card className="mb-6">
-          <CardHeader><CardTitle className="text-lg">Invite a team member</CardTitle></CardHeader>
+          <CardHeader><CardTitle className="text-lg">{tr("Invite a team member")}</CardTitle></CardHeader>
           <CardContent>
             <form onSubmit={invite} className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_180px_auto] sm:items-end">
               <div className="space-y-1.5">
-                <Label htmlFor="inv-email">Email</Label>
+                <Label htmlFor="inv-email">{tr("Email")}</Label>
                 <Input id="inv-email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="inv-role">Role</Label>
+                <Label htmlFor="inv-role">{tr("Role")}</Label>
                 <Select value={role} onValueChange={(v) => setRole(v as Role)}>
                   <SelectTrigger id="inv-role" className="capitalize"><SelectValue /></SelectTrigger>
-                  <SelectContent>{ROLES.filter((r) => r !== "owner" || org.role === "owner").map((r) => <SelectItem key={r} value={r} className="capitalize">{r}</SelectItem>)}</SelectContent>
+                  <SelectContent>{ROLES.filter((r) => r !== "owner" || org.role === "owner").map((r) => <SelectItem key={r} value={r} className="capitalize">{tr(r)}</SelectItem>)}</SelectContent>
                 </Select>
               </div>
-              <Button type="submit">Create invite link</Button>
+              <Button type="submit">{tr("Create invite link")}</Button>
             </form>
             {link && (
               <div className="mt-4 rounded-md border border-border bg-muted p-3 text-sm">
-                <p className="mb-2 text-muted-foreground">Send this link to the person you invited. It works once, for their email only, and expires in 7 days.</p>
+                <p className="mb-2 text-muted-foreground">{tr("Send this link to the person you invited. It works once, for their email only, and expires in 7 days.")}</p>
                 <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
-                  <code className="truncate">{link}</code>
-                  <Button size="sm" variant="outline" onClick={() => { navigator.clipboard.writeText(link); toast.success("Link copied"); }}><Copy /> Copy</Button>
+                  <code className="truncate">{tx(link)}</code>
+                  <Button size="sm" variant="outline" onClick={() => { navigator.clipboard.writeText(link); toast.success(tr("Link copied")); }}><Copy /> {tr("Copy")}</Button>
                 </div>
               </div>
             )}
@@ -116,25 +117,25 @@ function Team() {
       )}
       <Card>
         <Table>
-          <TableHeader><TableRow><TableHead>Name</TableHead><TableHead>Role</TableHead><TableHead>Joined</TableHead><TableHead className="sr-only">Actions</TableHead></TableRow></TableHeader>
+          <TableHeader><TableRow><TableHead>{tr("Name")}</TableHead><TableHead>{tr("Role")}</TableHead><TableHead>{tr("Joined")}</TableHead><TableHead className="sr-only">{tr("Actions")}</TableHead></TableRow></TableHeader>
           <TableBody>
             {members.data?.map((m) => {
               const isSelf = m.user_id === me.data;
               const options = manage ? assignableRoles(org.role, m.role, isSelf) : [];
               return (
                 <TableRow key={m.user_id}>
-                  <TableCell>{m.profiles?.full_name || "Unnamed member"}{isSelf && <span className="ml-2 text-xs text-muted-foreground">(you)</span>}</TableCell>
+                  <TableCell>{tx(m.profiles?.full_name) || tr("Unnamed member")}{isSelf && <span className="ml-2 text-xs text-muted-foreground">{tr("(you)")}</span>}</TableCell>
                   <TableCell>
                     {options.length ? (
                       <Select value={m.role} onValueChange={(v) => changeRole(m.user_id, v as Role)}>
-                        <SelectTrigger className="h-8 w-36 capitalize" aria-label="Role"><SelectValue /></SelectTrigger>
-                        <SelectContent>{options.map((r) => <SelectItem key={r} value={r} className="capitalize">{r}</SelectItem>)}</SelectContent>
+                        <SelectTrigger className="h-8 w-36 capitalize" aria-label={tr("Role")}><SelectValue /></SelectTrigger>
+                        <SelectContent>{options.map((r) => <SelectItem key={r} value={r} className="capitalize">{tr(r)}</SelectItem>)}</SelectContent>
                       </Select>
-                    ) : <span className="capitalize">{m.role}</span>}
+                    ) : <span className="capitalize">{tr(m.role)}</span>}
                   </TableCell>
                   <TableCell className="text-muted-foreground">{new Date(m.created_at).toLocaleDateString()}</TableCell>
                   <TableCell className="text-right">
-                    {(isSelf || options.length > 0) && <Button size="sm" variant="ghost" onClick={() => remove(m.user_id)}>{isSelf ? "Leave" : "Remove"}</Button>}
+                    {(isSelf || options.length > 0) && <Button size="sm" variant="ghost" onClick={() => remove(m.user_id)}>{isSelf ? tr("Leave") : tr("Remove")}</Button>}
                   </TableCell>
                 </TableRow>
               );
@@ -144,15 +145,15 @@ function Team() {
       </Card>
       {manage && !!invites.data?.length && (
         <Card className="mt-6">
-          <CardHeader><CardTitle className="text-lg">Pending invitations</CardTitle></CardHeader>
+          <CardHeader><CardTitle className="text-lg">{tr("Pending invitations")}</CardTitle></CardHeader>
           <Table>
             <TableBody>
               {invites.data.map((i) => (
                 <TableRow key={i.id}>
-                  <TableCell>{i.email}</TableCell>
-                  <TableCell className="capitalize">{i.role}</TableCell>
-                  <TableCell className="text-muted-foreground">Expires {new Date(i.expires_at).toLocaleDateString()}</TableCell>
-                  <TableCell className="text-right"><Button size="sm" variant="ghost" onClick={() => revoke(i.id)}>Revoke</Button></TableCell>
+                  <TableCell>{tx(i.email)}</TableCell>
+                  <TableCell className="capitalize">{tr(i.role)}</TableCell>
+                  <TableCell className="text-muted-foreground">{tr("Expires")} {new Date(i.expires_at).toLocaleDateString()}</TableCell>
+                  <TableCell className="text-right"><Button size="sm" variant="ghost" onClick={() => revoke(i.id)}>{tr("Revoke")}</Button></TableCell>
                 </TableRow>
               ))}
             </TableBody>

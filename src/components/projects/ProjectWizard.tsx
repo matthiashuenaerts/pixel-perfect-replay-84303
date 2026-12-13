@@ -1,3 +1,4 @@
+import { tr, tx } from "@/lib/i18n";
 import { useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -98,20 +99,20 @@ export function ProjectWizard({
       if (error) throw error;
       projectId = data.id;
       const r = mode === "dxf" ? room : rectangleRoom("Kitchen", width, depth, height);
-      if (!r) throw new Error("Review the DXF before creating the project");
+      if (!r) throw new Error(tr("Review the DXF before creating the project"));
       await saveScene(data.id, 0, newScene({ ...r, notes: surveyNotes }));
       if (dxf && mode === "dxf") {
         try {
           await uploadProjectFile(orgId, data.id, dxf);
         } catch (e) {
           toast.error(
-            "Project created, but the original DXF could not be stored. The imported walls are saved.",
+            tr("Project created, but the original DXF could not be stored. The imported walls are saved."),
           );
         }
       }
       await qc.invalidateQueries({ queryKey: ["projects", orgId] });
       onOpenChange(false);
-      toast.success("Project created");
+      toast.success(tr("Project created"));
       navigate({ to: "/projects/$projectId", params: { projectId: data.id } });
     } catch (e) {
       if (projectId)
@@ -119,7 +120,7 @@ export function ProjectWizard({
           .from("projects")
           .update({ deleted_at: new Date().toISOString() })
           .eq("id", projectId);
-      toast.error(e instanceof Error ? e.message : "Could not create project");
+      toast.error(e instanceof Error ? e.message : tr("Could not create project"));
     } finally {
       setBusy(false);
     }
@@ -138,7 +139,7 @@ export function ProjectWizard({
     >
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-3xl">
         <DialogHeader>
-          <DialogTitle>New project</DialogTitle>
+          <DialogTitle>{tr("New project")}</DialogTitle>
         </DialogHeader>
         <ol className="flex gap-4 border-b border-border pb-4 text-sm">
           {["Project details", "Define the space", "Review"].map((s, i) => (
@@ -147,16 +148,16 @@ export function ProjectWizard({
               className={step === i ? "font-medium text-foreground" : "text-muted-foreground"}
             >
               {i < step ? <Check className="mr-1 inline size-4" /> : `${i + 1}. `}
-              {s}
+              {tx(s)}
             </li>
           ))}
         </ol>
         {step === 0 && (
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Project name">
+            <Field label={tr("Project name")}>
               <Input value={name} maxLength={200} onChange={(e) => setName(e.target.value)} />
             </Field>
-            <Field label="Status">
+            <Field label={tr("Status")}>
               <Select value={status} onValueChange={setStatus}>
                 <SelectTrigger>
                   <SelectValue />
@@ -164,13 +165,13 @@ export function ProjectWizard({
                 <SelectContent>
                   {STATUSES.map((s) => (
                     <SelectItem key={s} value={s} className="capitalize">
-                      {s}
+                      {tx(s)}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             </Field>
-            <Field label="Client">
+            <Field label={tr("Client")}>
               <Select
                 value={client}
                 onValueChange={(v) => {
@@ -183,46 +184,46 @@ export function ProjectWizard({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="none">No client yet</SelectItem>
-                  <SelectItem value="new">Create new client</SelectItem>
+                  <SelectItem value="none">{tr("No client yet")}</SelectItem>
+                  <SelectItem value="new">{tr("Create new client")}</SelectItem>
                   {clients.data?.map((c) => (
                     <SelectItem key={c.id} value={c.id}>
-                      {c.name}
+                      {tx(c.name)}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             </Field>
-            <Field label="Site address">
+            <Field label={tr("Site address")}>
               <Input value={address} onChange={(e) => setAddress(e.target.value)} />
             </Field>
             {client === "new" && (
               <>
-                <Field label="Client name">
+                <Field label={tr("Client name")}>
                   <Input value={clientName} onChange={(e) => setClientName(e.target.value)} />
                 </Field>
-                <Field label="Email">
+                <Field label={tr("Email")}>
                   <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
                 </Field>
-                <Field label="Phone">
+                <Field label={tr("Phone")}>
                   <Input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
                 </Field>
               </>
             )}
-            <Field label="VAT scenario">
+            <Field label={tr("VAT scenario")}>
               <Select value={vat} onValueChange={setVat}>
                 <SelectTrigger>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="standard">Standard ({org.vat_standard_rate}%)</SelectItem>
-                  <SelectItem value="renovation">Renovation ({org.vat_reduced_rate}%)</SelectItem>
-                  <SelectItem value="custom">Custom rate</SelectItem>
+                  <SelectItem value="standard">{tr("Standard (")}{tx(org.vat_standard_rate)}%)</SelectItem>
+                  <SelectItem value="renovation">{tr("Renovation (")}{tx(org.vat_reduced_rate)}%)</SelectItem>
+                  <SelectItem value="custom">{tr("Custom rate")}</SelectItem>
                 </SelectContent>
               </Select>
             </Field>
             {vat === "custom" && (
-              <Field label="VAT (%)">
+              <Field label={tr("VAT (%)")}>
                 <Input
                   type="number"
                   min="0"
@@ -235,13 +236,13 @@ export function ProjectWizard({
             )}
             {vat === "renovation" && (
               <div className="sm:col-span-2">
-                <Field label="Client declaration / eligibility notes">
+                <Field label={tr("Client declaration / eligibility notes")}>
                   <Textarea value={declaration} onChange={(e) => setDeclaration(e.target.value)} />
                 </Field>
               </div>
             )}
             <div className="sm:col-span-2">
-              <Field label="Project notes">
+              <Field label={tr("Project notes")}>
                 <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} />
               </Field>
             </div>
@@ -251,9 +252,9 @@ export function ProjectWizard({
           <div className="space-y-5">
             <Tabs value={mode} onValueChange={setMode}>
               <TabsList className="w-full">
-                <TabsTrigger value="manual">Manual room</TabsTrigger>
-                <TabsTrigger value="dxf">DXF drawing</TabsTrigger>
-                <TabsTrigger value="survey">Site measurements</TabsTrigger>
+                <TabsTrigger value="manual">{tr("Manual room")}</TabsTrigger>
+                <TabsTrigger value="dxf">{tr("DXF drawing")}</TabsTrigger>
+                <TabsTrigger value="survey">{tr("Site measurements")}</TabsTrigger>
               </TabsList>
             </Tabs>
             {mode === "dxf" ? (
@@ -263,7 +264,7 @@ export function ProjectWizard({
                 onConfirm={(r, f) => {
                   setRoom(r);
                   setDxf(f);
-                  toast.success("Import reviewed");
+                  toast.success(tr("Import reviewed"));
                 }}
               />
             ) : (
@@ -288,8 +289,8 @@ export function ProjectWizard({
                 <Field
                   label={
                     mode === "survey"
-                      ? "Wall angles, out-of-square, wall flatness and ceiling variations"
-                      : "Room notes"
+                      ? tr("Wall angles, out-of-square, wall flatness and ceiling variations")
+                      : tr("Room notes")
                   }
                 >
                   <Textarea value={surveyNotes} onChange={(e) => setSurveyNotes(e.target.value)} />
@@ -298,7 +299,7 @@ export function ProjectWizard({
                   viewBox="0 0 500 270"
                   className="h-48 w-full"
                   role="img"
-                  aria-label="New room outline"
+                  aria-label={tr("New room outline")}
                 >
                   <rect
                     x="80"
@@ -315,8 +316,7 @@ export function ProjectWizard({
                     className="fill-muted-foreground"
                     fontSize="15"
                   >
-                    {width} mm
-                  </text>
+                    {tx(width)} {tr("mm")}</text>
                   <text
                     x="65"
                     y="130"
@@ -324,41 +324,41 @@ export function ProjectWizard({
                     className="fill-muted-foreground"
                     fontSize="15"
                   >
-                    {depth}
+                    {tx(depth)}
                   </text>
                 </svg>
               </>
             )}
             {mode === "dxf" && room && (
               <p className="text-sm text-chart-2">
-                {room.walls.length} reviewed wall segments · {dxf?.name}
+                {tx(room.walls.length)} {tr("reviewed wall segments ·")} {tx(dxf?.name)}
               </p>
             )}
           </div>
         )}
         {step === 2 && (
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-8 gap-y-4 py-4 text-sm">
-            <dt className="text-muted-foreground">Project</dt>
-            <dd className="break-words font-medium">{name}</dd>
-            <dt className="text-muted-foreground">Client</dt>
+            <dt className="text-muted-foreground">{tr("Project")}</dt>
+            <dd className="break-words font-medium">{tx(name)}</dd>
+            <dt className="text-muted-foreground">{tr("Client")}</dt>
             <dd>
               {client === "new"
-                ? clientName
-                : (clients.data?.find((c) => c.id === client)?.name ?? "Not assigned")}
+                ? tx(clientName)
+                : (tx(clients.data?.find((c) => c.id === client)?.name) ?? tr("Not assigned"))}
             </dd>
-            <dt className="text-muted-foreground">Site</dt>
-            <dd>{address || "Not supplied"}</dd>
-            <dt className="text-muted-foreground">Status</dt>
-            <dd className="capitalize">{status}</dd>
-            <dt className="text-muted-foreground">VAT</dt>
+            <dt className="text-muted-foreground">{tr("Site")}</dt>
+            <dd>{tx(address) || tr("Not supplied")}</dd>
+            <dt className="text-muted-foreground">{tr("Status")}</dt>
+            <dd className="capitalize">{tr(status)}</dd>
+            <dt className="text-muted-foreground">{tr("VAT")}</dt>
             <dd>
-              {rate}% · {vat}
+              {tx(rate)}% · {tx(vat)}
             </dd>
-            <dt className="text-muted-foreground">Space</dt>
+            <dt className="text-muted-foreground">{tr("Space")}</dt>
             <dd>
               {mode === "dxf"
-                ? `${room?.walls.length} DXF wall segments`
-                : `${width} × ${depth} mm · ceiling ${height} mm`}
+                ? tr`${room?.walls.length} DXF wall segments`
+                : tr`${width} × ${depth} mm · ceiling ${height} mm`}
             </dd>
           </dl>
         )}
@@ -368,9 +368,7 @@ export function ProjectWizard({
             disabled={step === 0 || busy}
             onClick={() => setStep((s) => s - 1)}
           >
-            <ArrowLeft />
-            Back
-          </Button>
+            <ArrowLeft />{tr("Back")}</Button>
           {step < 2 ? (
             <Button
               disabled={
@@ -381,14 +379,11 @@ export function ProjectWizard({
                     : width < 500 || depth < 500 || height < 500
               }
               onClick={() => setStep((s) => s + 1)}
-            >
-              Next
-              <ArrowRight />
+            >{tr("Next")}<ArrowRight />
             </Button>
           ) : (
             <Button disabled={busy} onClick={() => void create()}>
-              {busy ? <Loader2 className="animate-spin" /> : <Check />}Create project
-            </Button>
+              {busy ? <Loader2 className="animate-spin" /> : <Check />}{tr("Create project")}</Button>
           )}
         </div>
       </DialogContent>
@@ -398,7 +393,7 @@ export function ProjectWizard({
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="space-y-1.5">
-      <Label>{label}</Label>
+      <Label>{tx(label)}</Label>
       {children}
     </div>
   );

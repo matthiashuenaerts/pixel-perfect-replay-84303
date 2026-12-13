@@ -1,4 +1,7 @@
 import "@testing-library/jest-dom/vitest";
+import { setCurrentLocale } from "@/lib/i18n";
+
+setCurrentLocale("en");
 
 Object.defineProperty(window, "scrollTo", {
   writable: true,

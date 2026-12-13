@@ -1,4 +1,5 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, Fragment, useContext, useEffect, useState, type ReactNode } from "react";
+import { NL_APP } from "./i18n-nl";
 
 export type Locale = "en" | "nl" | "fr";
 export const LOCALES: { code: Locale; label: string }[] = [
@@ -190,15 +191,32 @@ const fr: Dict = {
 
 const DICTS: Record<Locale, Dict> = { en, nl, fr };
 export type TKey = keyof typeof en;
+export const DEFAULT_LOCALE: Locale = "nl";
+
+/** App text: the English source text is the key; Dutch comes from NL_APP, other languages show the source. */
+let current: Locale = DEFAULT_LOCALE;
+export const currentLocale = () => current;
+export const setCurrentLocale = (l: Locale) => { current = l; };
+export function tr(text: string | TemplateStringsArray, ...values: unknown[]): string {
+  const key = typeof text === "string" ? text : text.reduce((out, part, i) => out + part + (i < values.length ? `{${i}}` : ""), "");
+  const found = current === "nl" ? (NL_APP[key] ?? key) : key;
+  return values.length ? found.replace(/\{(\d+)\}/g, (_, i: string) => String(values[Number(i)] ?? "")) : found;
+}
+
+/** Translates a value only when it is text that the app itself wrote; anything else passes through. */
+export function tx<T>(value: T): T {
+  return typeof value === "string" && current === "nl" ? ((NL_APP[value] ?? value) as T) : value;
+}
 
 const Ctx = createContext<{ locale: Locale; setLocale: (l: Locale) => void; t: (k: TKey) => string }>({
-  locale: "en",
+  locale: DEFAULT_LOCALE,
   setLocale: () => {},
-  t: (k) => en[k],
+  t: (k) => DICTS[DEFAULT_LOCALE][k],
 });
 
 export function I18nProvider({ children }: { children: ReactNode }) {
-  const [locale, setLocaleState] = useState<Locale>("en");
+  const [locale, setLocaleState] = useState<Locale>(DEFAULT_LOCALE);
+  current = locale;
   useEffect(() => {
     const saved = window.localStorage.getItem("kf.locale");
     if (saved === "en" || saved === "nl" || saved === "fr") setLocaleState(saved);
@@ -210,7 +228,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     window.localStorage.setItem("kf.locale", l);
     setLocaleState(l);
   };
-  return <Ctx.Provider value={{ locale, setLocale, t: (k) => DICTS[locale][k] }}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={{ locale, setLocale, t: (k) => DICTS[locale][k] }}><Fragment key={locale}>{children}</Fragment></Ctx.Provider>;
 }
 
 export const useI18n = () => useContext(Ctx);

@@ -1,3 +1,4 @@
+import { tr, tx } from "@/lib/i18n";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -26,8 +27,8 @@ import { useActiveOrg } from "@/lib/org";
 export const Route = createFileRoute("/_authenticated/projects/")({
   head: () => ({
     meta: pageMeta(
-      "Projects",
-      "Client projects, room measurements and kitchen layouts in your KitchenFlow workspace.",
+      tr("Projects"),
+      tr("Client projects, room measurements and kitchen layouts in your KitchenFlow workspace."),
     ),
   }),
   component: Projects,
@@ -55,7 +56,7 @@ function Projects() {
     );
   const visible = filtered.slice(page * 12, page * 12 + 12);
   async function archive(id: string) {
-    if (!window.confirm("Archive this project?")) return;
+    if (!window.confirm(tr("Archive this project?"))) return;
     const { error } = await supabase
       .from("projects")
       .update({ deleted_at: new Date().toISOString() })
@@ -66,8 +67,8 @@ function Projects() {
   return (
     <>
       <PageHeader
-        title="Projects"
-        description={`${all.length} projects · ${all.filter((p) => !["completed", "installed"].includes(p.status)).length} active`}
+        title={tr("Projects")}
+        description={tr`${all.length} projects · ${all.filter((p) => !["completed", "installed"].includes(p.status)).length} active`}
       >
         <div className="flex gap-2">
           <Button
@@ -89,14 +90,10 @@ function Projects() {
               )
             }
           >
-            <Download />
-            Export
-          </Button>
+            <Download />{tr("Export")}</Button>
           {manage && (
             <Button size="sm" onClick={() => setOpen(true)}>
-              <Plus />
-              New project
-            </Button>
+              <Plus />{tr("New project")}</Button>
           )}
         </div>
       </PageHeader>
@@ -104,8 +101,8 @@ function Projects() {
         <div className="relative">
           <Search className="absolute left-3 top-3 size-4 text-muted-foreground" />
           <Input
-            aria-label="Search projects"
-            placeholder="Search projects, clients or address"
+            aria-label={tr("Search projects")}
+            placeholder={tr("Search projects, clients or address")}
             value={q}
             onChange={(e) => {
               setQ(e.target.value);
@@ -121,30 +118,30 @@ function Projects() {
             setPage(0);
           }}
         >
-          <SelectTrigger aria-label="Project status">
+          <SelectTrigger aria-label={tr("Project status")}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All statuses</SelectItem>
+            <SelectItem value="all">{tr("All statuses")}</SelectItem>
             {STATUSES.map((s) => (
               <SelectItem key={s} value={s} className="capitalize">
-                {s}
+                {tx(s)}
               </SelectItem>
             ))}
           </SelectContent>
         </Select>
         <Select value={sort} onValueChange={setSort}>
-          <SelectTrigger aria-label="Sort projects">
+          <SelectTrigger aria-label={tr("Sort projects")}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="recent">Recently updated</SelectItem>
-            <SelectItem value="name">Name A–Z</SelectItem>
+            <SelectItem value="recent">{tr("Recently updated")}</SelectItem>
+            <SelectItem value="name">{tr("Name A–Z")}</SelectItem>
           </SelectContent>
         </Select>
       </div>
       {query.error ? (
-        <p className="text-destructive">{query.error.message}</p>
+        <p className="text-destructive">{tx(query.error.message)}</p>
       ) : query.isLoading ? (
         <div className="grid gap-4 md:grid-cols-3">
           {[0, 1, 2].map((i) => (
@@ -155,13 +152,11 @@ function Projects() {
         <div className="py-20 text-center">
           <FolderOpen className="mx-auto mb-4 size-10 text-muted-foreground" />
           <h2 className="text-xl">
-            {all.length ? "No matching projects" : "Your first project starts here"}
+            {all.length ? tr("No matching projects") : tr("Your first project starts here")}
           </h2>
           {manage && !all.length && (
             <Button className="mt-5" onClick={() => setOpen(true)}>
-              <Plus />
-              New project
-            </Button>
+              <Plus />{tr("New project")}</Button>
           )}
         </div>
       ) : (
@@ -188,7 +183,7 @@ function Projects() {
                     }
                     className="h-40 w-full"
                     role="img"
-                    aria-label={`${p.name} room plan`}
+                    aria-label={tr`${p.name} room plan`}
                   >
                     {room?.walls.map((w) => (
                       <line
@@ -225,17 +220,17 @@ function Projects() {
                       params={{ projectId: p.id }}
                       className="break-words font-medium hover:underline"
                     >
-                      {p.name}
+                      {tx(p.name)}
                     </Link>
                     <Badge variant="secondary" className="capitalize">
-                      {p.status}
+                      {tx(p.status)}
                     </Badge>
                   </div>
                   <p className="text-sm text-muted-foreground">
-                    {p.clients?.name ?? "No client assigned"}
+                    {tx(p.clients?.name) ?? tr("No client assigned")}
                   </p>
                   <p className="mt-1 truncate text-xs text-muted-foreground">
-                    {p.address || "No site address"}
+                    {tx(p.address) || tr("No site address")}
                   </p>
                   <div className="mt-4 flex items-center justify-between">
                     <span className="text-xs text-muted-foreground">
@@ -246,18 +241,18 @@ function Projects() {
                         <Button
                           variant="ghost"
                           size="icon"
-                          aria-label={`Archive ${p.name}`}
-                          title="Archive project"
+                          aria-label={tr`Archive ${p.name}`}
+                          title={tr("Archive project")}
                           onClick={() => void archive(p.id)}
                         >
                           <Archive />
                         </Button>
                       )}
-                      <Button asChild variant="ghost" size="icon" title="Open project">
+                      <Button asChild variant="ghost" size="icon" title={tr("Open project")}>
                         <Link
                           to="/projects/$projectId"
                           params={{ projectId: p.id }}
-                          aria-label={`Open ${p.name}`}
+                          aria-label={tr`Open ${p.name}`}
                         >
                           <ArrowUpRight />
                         </Link>
@@ -272,9 +267,7 @@ function Projects() {
       )}
       {filtered.length > 12 && (
         <div className="mt-6 flex items-center justify-end gap-3">
-          <Button variant="outline" disabled={page === 0} onClick={() => setPage((p) => p - 1)}>
-            Previous
-          </Button>
+          <Button variant="outline" disabled={page === 0} onClick={() => setPage((p) => p - 1)}>{tr("Previous")}</Button>
           <span className="text-sm">
             {page + 1} / {Math.ceil(filtered.length / 12)}
           </span>
@@ -282,9 +275,7 @@ function Projects() {
             variant="outline"
             disabled={(page + 1) * 12 >= filtered.length}
             onClick={() => setPage((p) => p + 1)}
-          >
-            Next
-          </Button>
+          >{tr("Next")}</Button>
         </div>
       )}
       {open && <ProjectWizard open={open} onOpenChange={setOpen} />}

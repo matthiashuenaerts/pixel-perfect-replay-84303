@@ -1,3 +1,4 @@
+import { tr, tx } from "@/lib/i18n";
 import { pageMeta } from "@/lib/seo";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -34,7 +35,7 @@ const PREVIEW_ID = "00000000-0000-4000-8000-000000000001";
 const SIZES: Record<Mount, { h: number; d: number }> = { floor: { h: 870, d: 580 }, tall: { h: 2200, d: 580 }, wall: { h: 720, d: 350 } };
 
 export const Route = createFileRoute("/_authenticated/library/$itemId")({
-  head: () => ({ meta: [...pageMeta("Library item", "Configure cabinet dimensions, material slots and cost components in KitchenFlow.")] }),
+  head: () => ({ meta: [...pageMeta(tr("Library item"), tr("Configure cabinet dimensions, material slots and cost components in KitchenFlow."))] }),
   component: ItemPage,
 });
 
@@ -91,8 +92,8 @@ function ItemPage() {
   }, [f, rows, sample, mats.data, hw.data, sets.data, lab.data, margins.data, org?.rounding_mode, slots]);
 
   if (!org) return null;
-  if (items.isSuccess && !item) return <p className="text-muted-foreground">This item doesn't exist or isn't available. <Link to="/library" className="underline">Back to library</Link></p>;
-  if (!f) return <p className="text-muted-foreground">Loading…</p>;
+  if (items.isSuccess && !item) return <p className="text-muted-foreground">{tr("This item doesn't exist or isn't available.")} <Link to="/library" className="underline">{tr("Back to library")}</Link></p>;
+  if (!f) return <p className="text-muted-foreground">{tr("Loading…")}</p>;
 
   const set = <K extends keyof Item>(k: K, v: Item[K]) => setF((p) => (p ? { ...p, [k]: v } : p));
   const num = (k: keyof Item) => (e: React.ChangeEvent<HTMLInputElement>) => set(k, Math.round(Number(e.target.value) || 0) as never);
@@ -108,20 +109,20 @@ function ItemPage() {
     try {
       const path = await uploadLibraryFile(orgId, kind === "image" ? "images" : "models", file);
       set(kind === "image" ? "image_path" : "glb_path", path);
-      toast.success("File uploaded — save to keep it");
-    } catch (e) { toast.error(e instanceof Error ? e.message : "Upload failed"); }
+      toast.success(tr("File uploaded — save to keep it"));
+    } catch (e) { toast.error(e instanceof Error ? e.message : tr("Upload failed")); }
   }
   async function save() {
     if (!f) return;
-    try { validateImageReference(f.image_path); } catch (e) { toast.error(e instanceof Error ? e.message : "Invalid image URL"); return; }
-    if (!f.name.trim()) { toast.error("Name is required"); return; }
+    try { validateImageReference(f.image_path); } catch (e) { toast.error(e instanceof Error ? e.message : tr("Invalid image URL")); return; }
+    if (!f.name.trim()) { toast.error(tr("Name is required")); return; }
     for (const r of rows) {
       const err = validate(r.quantity_formula, FORMULA_VAR_NAMES);
       if (err) { toast.error(`${r.label}: ${err}`); return; }
     }
     for (const dim of ["width", "height", "depth"] as const) {
       const v = f[`${dim}_mm`], mn = f[`${dim}_min`], mx = f[`${dim}_max`];
-      if (mn > mx || v < mn || v > mx) { toast.error(`${dim}: default must be between min and max`); return; }
+      if (mn > mx || v < mn || v > mx) { toast.error(tr`${dim}: default must be between min and max`); return; }
     }
     setBusy(true);
     const { id, created_at, updated_at, organization_id, source_item_id, ...rest } = f;
@@ -140,10 +141,10 @@ function ItemPage() {
     setBusy(false);
     if (error) { toast.error(error.message); return; }
     await qc.invalidateQueries({ queryKey: ["lib"] });
-    toast.success("Saved");
+    toast.success(tr("Saved"));
   }
   async function remove() {
-    if (!window.confirm("Delete this item from your library?")) return;
+    if (!window.confirm(tr("Delete this item from your library?"))) return;
     const { error } = await supabase.from("library_items").update({ deleted_at: new Date().toISOString() }).eq("id", itemId);
     if (error) { toast.error(error.message); return; }
     await qc.invalidateQueries({ queryKey: ["lib", "items"] });
@@ -187,7 +188,7 @@ function ItemPage() {
       return next;
     });
     const open = linked.filter((r) => !r.article).length;
-    toast.success(`Beslaglijst overgenomen: ${linked.length} regels${open ? `, ${open} nog zonder artikel` : ", alle met een artikel uit de beslaglijst"}. Bewaar om te behouden.`);
+    toast.success(tr`Beslaglijst overgenomen: ${linked.length} regels${open ? `, ${open} nog zonder artikel` : ", alle met een artikel uit de beslaglijst"}. Bewaar om te behouden.`);
   }
   /** Adds an article (price 0) to the own hardware list for every line that has none yet. */
   async function createArticles(missing: typeof lines) {
@@ -195,26 +196,26 @@ function ItemPage() {
     const { error } = await supabase.from("hardware").insert(missing.map((l) => ({ organization_id: orgId, name: l.name.slice(0, 200), category: lineCategory(l), unit_price: 0, unit: l.unit === "m" ? "m" : "piece" })));
     if (error) { toast.error(error.message); return; }
     await qc.invalidateQueries({ queryKey: ["lib", "hardware"] });
-    toast.success(`${missing.length} artikelen toegevoegd aan de beslaglijst met prijs € 0. Vul de prijzen in onder Hardware.`);
+    toast.success(tr`${missing.length} artikelen toegevoegd aan de beslaglijst met prijs € 0. Vul de prijzen in onder Hardware.`);
   }
 
   return (
     <>
-      <Link to="/library" className="mb-4 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="size-4" /> Library</Link>
-      <PageHeader title={f.name} description={`${f.sku ?? "No SKU"} · version ${f.version}`}>
+      <Link to="/library" className="mb-4 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="size-4" /> {tr("Library")}</Link>
+      <PageHeader title={tx(f.name)} description={tr`${f.sku ?? "No SKU"} · version ${f.version}`}>
         <div className="flex flex-wrap items-center gap-2">
-          <Badge variant={item?.organization_id ? "default" : "secondary"}>{item?.organization_id ? "My library" : "Starter library"}</Badge>
-          {can("library.manage") && <Button variant="outline" size="sm" onClick={duplicate}><Copy /> {editable ? "Duplicate" : "Duplicate to edit"}</Button>}
-          {editable && <Button variant="ghost" size="sm" onClick={remove}><Trash2 /> Delete</Button>}
-          {editable && <Button size="sm" onClick={save} disabled={busy}>Save</Button>}
+          <Badge variant={item?.organization_id ? "default" : "secondary"}>{item?.organization_id ? tr("My library") : tr("Starter library")}</Badge>
+          {can("library.manage") && <Button variant="outline" size="sm" onClick={duplicate}><Copy /> {editable ? tr("Duplicate") : tr("Duplicate to edit")}</Button>}
+          {editable && <Button variant="ghost" size="sm" onClick={remove}><Trash2 /> {tr("Delete")}</Button>}
+          {editable && <Button size="sm" onClick={save} disabled={busy}>{tr("Save")}</Button>}
         </div>
       </PageHeader>
 
       {isCabinet && config && built && scene && placed && (
         <Card className="mb-6 overflow-hidden">
           <CardHeader className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
-            <div className="min-w-0"><CardTitle className="text-lg">Kastbouwer</CardTitle><p className="text-sm text-muted-foreground">Stel de kast op, kies verbindingen en beslag en bekijk het resultaat in 3D. {saved ? "" : "Nog niet opgebouwd: dit is een voorstel uit de artikelgegevens."}</p></div>
-            {costs && editable && <Button type="button" size="sm" variant="outline" onClick={hardwareToCosts}><ListPlus /> Beslaglijst naar kostprijs</Button>}
+            <div className="min-w-0"><CardTitle className="text-lg">{tr("Kastbouwer")}</CardTitle><p className="text-sm text-muted-foreground">{tr("Stel de kast op, kies verbindingen en beslag en bekijk het resultaat in 3D.")} {saved ? "" : tr("Nog niet opgebouwd: dit is een voorstel uit de artikelgegevens.")}</p></div>
+            {costs && editable && <Button type="button" size="sm" variant="outline" onClick={hardwareToCosts}><ListPlus /> {tr("Beslaglijst naar kostprijs")}</Button>}
           </CardHeader>
           <CardContent className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_400px]">
             <CabinetStudio config={config} dims={sample} mount={mount} built={built} colors={colors} editable={editable} detail={detail} onDetail={setDetail} onConfig={(next) => applyConfig(next)}
@@ -230,56 +231,56 @@ function ItemPage() {
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
         <fieldset disabled={!editable} className="min-w-0 space-y-6">
           <Card>
-            <CardHeader><CardTitle className="text-lg">Details</CardTitle></CardHeader>
+            <CardHeader><CardTitle className="text-lg">{tr("Details")}</CardTitle></CardHeader>
             <CardContent className="grid gap-4 sm:grid-cols-2">
-              <F label="Name" id="nm"><Input id="nm" value={f.name} onChange={(e) => set("name", e.target.value)} /></F>
-              <F label="SKU" id="sku"><Input id="sku" value={f.sku ?? ""} onChange={(e) => set("sku", e.target.value || null)} /></F>
-              <F label="Category" id="cat">
+              <F label={tr("Name")} id="nm"><Input id="nm" value={f.name} onChange={(e) => set("name", e.target.value)} /></F>
+              <F label={tr("SKU")} id="sku"><Input id="sku" value={f.sku ?? ""} onChange={(e) => set("sku", e.target.value || null)} /></F>
+              <F label={tr("Category")} id="cat">
                 <Select value={f.category_id ?? NONE} onValueChange={(v) => set("category_id", v === NONE ? null : v)} disabled={!editable}>
                   <SelectTrigger id="cat"><SelectValue /></SelectTrigger>
-                  <SelectContent><SelectItem value={NONE}>None</SelectItem>{cats.data?.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}</SelectContent>
+                  <SelectContent><SelectItem value={NONE}>{tr("None")}</SelectItem>{cats.data?.map((c) => <SelectItem key={c.id} value={c.id}>{tx(c.name)}</SelectItem>)}</SelectContent>
                 </Select>
               </F>
-              <F label="Collection" id="col">
+              <F label={tr("Collection")} id="col">
                 <Select value={f.collection_id ?? NONE} onValueChange={(v) => set("collection_id", v === NONE ? null : v)} disabled={!editable}>
                   <SelectTrigger id="col"><SelectValue /></SelectTrigger>
-                  <SelectContent><SelectItem value={NONE}>None</SelectItem>{cols.data?.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}</SelectContent>
+                  <SelectContent><SelectItem value={NONE}>{tr("None")}</SelectItem>{cols.data?.map((c) => <SelectItem key={c.id} value={c.id}>{tx(c.name)}</SelectItem>)}</SelectContent>
                 </Select>
               </F>
-              <F label="Mounting" id="mount">
+              <F label={tr("Mounting")} id="mount">
                 <Select value={f.mount} onValueChange={(v) => set("mount", v)} disabled={!editable}>
                   <SelectTrigger id="mount"><SelectValue /></SelectTrigger>
-                  <SelectContent>{["floor", "wall", "tall", "worktop", "free"].map((m) => <SelectItem key={m} value={m} className="capitalize">{m}</SelectItem>)}</SelectContent>
+                  <SelectContent>{["floor", "wall", "tall", "worktop", "free"].map((m) => <SelectItem key={m} value={m} className="capitalize">{tr(m)}</SelectItem>)}</SelectContent>
                 </Select>
               </F>
-              <F label="Tags (comma separated)" id="tags"><Input id="tags" value={f.tags.join(", ")} onChange={(e) => set("tags", e.target.value.split(",").map((t) => t.trim()).filter(Boolean))} /></F>
-              <div className="sm:col-span-2"><F label="Description" id="desc"><Textarea id="desc" rows={2} value={f.description ?? ""} onChange={(e) => set("description", e.target.value || null)} /></F></div>
+              <F label={tr("Tags (comma separated)")} id="tags"><Input id="tags" value={f.tags.join(", ")} onChange={(e) => set("tags", e.target.value.split(",").map((t) => t.trim()).filter(Boolean))} /></F>
+              <div className="sm:col-span-2"><F label={tr("Description")} id="desc"><Textarea id="desc" rows={2} value={f.description ?? ""} onChange={(e) => set("description", e.target.value || null)} /></F></div>
             </CardContent>
           </Card>
 
           <Card>
-            <CardHeader><CardTitle className="text-lg">Parametric dimensions (mm)</CardTitle></CardHeader>
+            <CardHeader><CardTitle className="text-lg">{tr("Parametric dimensions (mm)")}</CardTitle></CardHeader>
             <CardContent className="space-y-3">
-              <div className="hidden grid-cols-[90px_repeat(4,minmax(0,1fr))] gap-2 text-xs text-muted-foreground sm:grid"><span /><span>Default</span><span>Min</span><span>Max</span><span>Step</span></div>
+              <div className="hidden grid-cols-[90px_repeat(4,minmax(0,1fr))] gap-2 text-xs text-muted-foreground sm:grid"><span /><span>{tr("Default")}</span><span>{tr("Min")}</span><span>{tr("Max")}</span><span>{tr("Step")}</span></div>
               {(["width", "height", "depth"] as const).map((d) => (
                 <div key={d} className="grid grid-cols-2 items-center gap-2 sm:grid-cols-[90px_repeat(4,minmax(0,1fr))]">
-                  <span className="text-sm capitalize">{d}</span>
-                  <Input aria-label={`${d} default`} type="number" value={f[`${d}_mm`]} onChange={num(`${d}_mm`)} />
-                  <Input aria-label={`${d} min`} type="number" value={f[`${d}_min`]} onChange={num(`${d}_min`)} />
-                  <Input aria-label={`${d} max`} type="number" value={f[`${d}_max`]} onChange={num(`${d}_max`)} />
-                  <Input aria-label={`${d} step`} type="number" value={f[`${d}_step`]} onChange={num(`${d}_step`)} />
+                  <span className="text-sm capitalize">{tr(d)}</span>
+                  <Input aria-label={tr`${d} default`} type="number" value={f[`${d}_mm`]} onChange={num(`${d}_mm`)} />
+                  <Input aria-label={tr`${d} min`} type="number" value={f[`${d}_min`]} onChange={num(`${d}_min`)} />
+                  <Input aria-label={tr`${d} max`} type="number" value={f[`${d}_max`]} onChange={num(`${d}_max`)} />
+                  <Input aria-label={tr`${d} step`} type="number" value={f[`${d}_step`]} onChange={num(`${d}_step`)} />
                 </div>
               ))}
               <div className="grid grid-cols-3 gap-3 pt-2">
-                <F label="Doors" id="doors"><Input id="doors" type="number" min={0} value={f.door_count} onChange={num("door_count")} /></F>
-                <F label="Drawers" id="drawers"><Input id="drawers" type="number" min={0} value={f.drawer_count} onChange={num("drawer_count")} /></F>
-                <F label="Shelves" id="shelves"><Input id="shelves" type="number" min={0} value={f.shelf_count} onChange={num("shelf_count")} /></F>
+                <F label={tr("Doors")} id="doors"><Input id="doors" type="number" min={0} value={f.door_count} onChange={num("door_count")} /></F>
+                <F label={tr("Drawers")} id="drawers"><Input id="drawers" type="number" min={0} value={f.drawer_count} onChange={num("drawer_count")} /></F>
+                <F label={tr("Shelves")} id="shelves"><Input id="shelves" type="number" min={0} value={f.shelf_count} onChange={num("shelf_count")} /></F>
               </div>
             </CardContent>
           </Card>
 
           <Card>
-            <CardHeader><CardTitle className="text-lg">Material slots</CardTitle></CardHeader>
+            <CardHeader><CardTitle className="text-lg">{tr("Material slots")}</CardTitle></CardHeader>
             <CardContent className="grid gap-4 sm:grid-cols-2">
               {Object.keys(SLOT_KINDS).map((slot) => {
                 const opts = (mats.data ?? []).filter((m) => SLOT_KINDS[slot]!.includes(m.kind));
@@ -292,8 +293,8 @@ function ItemPage() {
                     }}>
                       <SelectTrigger id={`slot-${slot}`}><SelectValue /></SelectTrigger>
                       <SelectContent>
-                        <SelectItem value={NONE}>Not used</SelectItem>
-                        {opts.map((m) => <SelectItem key={m.id} value={m.id}><span className="mr-2 inline-block size-3 rounded-sm align-middle" style={{ background: m.color }} />{m.name}</SelectItem>)}
+                        <SelectItem value={NONE}>{tr("Not used")}</SelectItem>
+                        {opts.map((m) => <SelectItem key={m.id} value={m.id}><span className="mr-2 inline-block size-3 rounded-sm align-middle" style={{ background: m.color }} />{tx(m.name)}</SelectItem>)}
                       </SelectContent>
                     </Select>
                   </F>
@@ -303,17 +304,17 @@ function ItemPage() {
           </Card>
 
           <Card>
-            <CardHeader><CardTitle className="text-lg">Files</CardTitle></CardHeader>
+            <CardHeader><CardTitle className="text-lg">{tr("Files")}</CardTitle></CardHeader>
             <CardContent className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
-                <Label>Product image</Label>
-                {image.data ? <img src={image.data} alt="" className="h-32 rounded-md object-cover" /> : <p className="text-sm text-muted-foreground">No image</p>}
-                {editable && <><F label="Image URL" id="product-image-url"><Input id="product-image-url" placeholder="https://… direct image URL" value={f.image_path && !/^[0-9a-f-]{36}\//i.test(f.image_path) ? f.image_path : ""} onChange={(e) => set("image_path", e.target.value.trim() || null)} /></F><p className="text-xs text-muted-foreground">Paste an image link or upload a file. Save to keep your changes.</p><div className="flex flex-wrap gap-2"><FileButton accept="image/*" onFile={(file) => upload("image", file)} label="Upload image" />{f.image_path && <Button variant="outline" onClick={() => set("image_path", null)}>Remove image</Button>}</div></>}
+                <Label>{tr("Product image")}</Label>
+                {image.data ? <img src={image.data} alt="" className="h-32 rounded-md object-cover" /> : <p className="text-sm text-muted-foreground">{tr("No image")}</p>}
+                {editable && <><F label={tr("Image URL")} id="product-image-url"><Input id="product-image-url" placeholder={tr("https://… direct image URL")} value={f.image_path && !/^[0-9a-f-]{36}\//i.test(f.image_path) ? f.image_path : ""} onChange={(e) => set("image_path", e.target.value.trim() || null)} /></F><p className="text-xs text-muted-foreground">{tr("Paste an image link or upload a file. Save to keep your changes.")}</p><div className="flex flex-wrap gap-2"><FileButton accept="image/*" onFile={(file) => upload("image", file)} label={tr("Upload image")} />{f.image_path && <Button variant="outline" onClick={() => set("image_path", null)}>{tr("Remove image")}</Button>}</div></>}
               </div>
               <div className="space-y-2">
-                <Label>3D model (GLB)</Label>
-                <p className="text-sm text-muted-foreground">{f.glb_path ? "Model uploaded" : "Uses the parametric model"}</p>
-                {editable && <FileButton accept=".glb,model/gltf-binary" onFile={(file) => upload("glb", file)} label="Upload GLB (max 25 MB)" />}
+                <Label>{tr("3D model (GLB)")}</Label>
+                <p className="text-sm text-muted-foreground">{f.glb_path ? tr("Model uploaded") : tr("Uses the parametric model")}</p>
+                {editable && <FileButton accept=".glb,model/gltf-binary" onFile={(file) => upload("glb", file)} label={tr("Upload GLB (max 25 MB)")} />}
               </div>
             </CardContent>
           </Card>
@@ -321,14 +322,13 @@ function ItemPage() {
           {costs ? (
             <Card>
               <CardHeader className="grid grid-cols-[minmax(0,1fr)_auto] items-center">
-                <CardTitle className="text-lg">Cost structure</CardTitle>
+                <CardTitle className="text-lg">{tr("Cost structure")}</CardTitle>
                 {editable && (
-                  <Button type="button" size="sm" variant="outline" onClick={() => setRows((r) => [...r, { id: crypto.randomUUID(), item_id: itemId, organization_id: orgId, kind: "hardware", label: "New part", material_slot: null, material_id: null, hardware_id: null, labor_operation_id: null, quantity_formula: "1", unit_cost: null, sort: r.length, _new: true }])}><Plus /> Add part</Button>
+                  <Button type="button" size="sm" variant="outline" onClick={() => setRows((r) => [...r, { id: crypto.randomUUID(), item_id: itemId, organization_id: orgId, kind: "hardware", label: tr("New part"), material_slot: null, material_id: null, hardware_id: null, labor_operation_id: null, quantity_formula: "1", unit_cost: null, sort: r.length, _new: true }])}><Plus /> {tr("Add part")}</Button>
                 )}
               </CardHeader>
               <CardContent className="space-y-3">
-                <p className="text-xs text-muted-foreground">
-                  Variables: {FORMULA_VARS.map((v) => <code key={v.name} title={v.label} className="mr-1.5">{v.name}</code>)} · Functions: {FUNCTIONS.join(", ")}
+                <p className="text-xs text-muted-foreground">{tr("Variables:")} {FORMULA_VARS.map((v) => <code key={v.name} title={tx(v.label)} className="mr-1.5">{tx(v.name)}</code>)} {tr("· Functions:")} {FUNCTIONS.join(", ")}
                 </p>
                 {rows.map((r) => {
                   const err = validate(r.quantity_formula, FORMULA_VAR_NAMES);
@@ -336,32 +336,32 @@ function ItemPage() {
                   return (
                     <div key={r.id} className="grid gap-2 rounded-md border border-border p-3 md:grid-cols-[110px_minmax(0,1fr)_minmax(0,1fr)_auto]">
                       <Select value={r.kind} onValueChange={(v) => setRow(r.id, { kind: v, material_slot: null, material_id: null, hardware_id: null, labor_operation_id: null })} disabled={!editable}>
-                        <SelectTrigger aria-label="Part type"><SelectValue /></SelectTrigger>
-                        <SelectContent>{["material", "hardware", "labor", "other"].map((k) => <SelectItem key={k} value={k} className="capitalize">{k === "labor" ? "Labour" : k}</SelectItem>)}</SelectContent>
+                        <SelectTrigger aria-label={tr("Part type")}><SelectValue /></SelectTrigger>
+                        <SelectContent>{["material", "hardware", "labor", "other"].map((k) => <SelectItem key={k} value={k} className="capitalize">{k === "labor" ? tr("Labour") : tx(k)}</SelectItem>)}</SelectContent>
                       </Select>
                       <div className="grid gap-2 sm:grid-cols-2">
-                        <Input aria-label="Part name" value={r.label} onChange={(e) => setRow(r.id, { label: e.target.value })} />
+                        <Input aria-label={tr("Part name")} value={r.label} onChange={(e) => setRow(r.id, { label: e.target.value })} />
                         <SourceSelect row={r} editable={editable} mats={mats.data ?? []} hw={hw.data ?? []} lab={lab.data ?? []} onChange={(p) => setRow(r.id, p)} />
                       </div>
                       <div className="space-y-1">
-                        <Input aria-label="Quantity formula" className="font-mono text-xs" aria-invalid={!!err} value={r.quantity_formula} onChange={(e) => setRow(r.id, { quantity_formula: e.target.value })} />
+                        <Input aria-label={tr("Quantity formula")} className="font-mono text-xs" aria-invalid={!!err} value={r.quantity_formula} onChange={(e) => setRow(r.id, { quantity_formula: e.target.value })} />
                         <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 text-xs">
-                          <span className={err || line?.error ? "text-destructive" : "text-muted-foreground"}>{err ?? line?.error ?? `= ${line?.quantity.toDecimalPlaces(4).toString()} ${line?.unit ?? ""}`}</span>
+                          <span className={err || line?.error ? "text-destructive" : "text-muted-foreground"}>{tx(err) ?? tx(line?.error) ?? `= ${line?.quantity.toDecimalPlaces(4).toString()} ${line?.unit ?? ""}`}</span>
                           <span className="font-medium">{line ? eur(line.total) : ""}</span>
                         </div>
                       </div>
                       <div className="flex items-start gap-1">
-                        <Input aria-label="Unit cost override" placeholder="€ override" className="w-24" inputMode="decimal" value={r.unit_cost ?? ""} onChange={(e) => { const v = e.target.value.replace(",", "."); setRow(r.id, { unit_cost: v === "" || Number.isNaN(Number(v)) ? null : Number(v) }); }} />
-                        {editable && <Button type="button" size="icon" variant="ghost" aria-label="Remove part" onClick={() => { setRows((rs) => rs.filter((x) => x.id !== r.id)); if (!r._new) setRemoved((x) => [...x, r.id]); }}><Trash2 /></Button>}
+                        <Input aria-label={tr("Unit cost override")} placeholder={tr("€ override")} className="w-24" inputMode="decimal" value={r.unit_cost ?? ""} onChange={(e) => { const v = e.target.value.replace(",", "."); setRow(r.id, { unit_cost: v === "" || Number.isNaN(Number(v)) ? null : Number(v) }); }} />
+                        {editable && <Button type="button" size="icon" variant="ghost" aria-label={tr("Remove part")} onClick={() => { setRows((rs) => rs.filter((x) => x.id !== r.id)); if (!r._new) setRemoved((x) => [...x, r.id]); }}><Trash2 /></Button>}
                       </div>
                     </div>
                   );
                 })}
-                {rows.length === 0 && <p className="text-sm text-muted-foreground">No parts yet.</p>}
+                {rows.length === 0 && <p className="text-sm text-muted-foreground">{tr("No parts yet.")}</p>}
               </CardContent>
             </Card>
           ) : (
-            <Card className="p-6 text-sm text-muted-foreground">Cost prices are hidden for your role.</Card>
+            <Card className="p-6 text-sm text-muted-foreground">{tr("Cost prices are hidden for your role.")}</Card>
           )}
         </fieldset>
 
@@ -374,8 +374,8 @@ function ItemPage() {
                 const mn = f[`${d}_min`], mx = f[`${d}_max`], st = Math.max(1, f[`${d}_step`]);
                 return (
                   <div key={k} className="space-y-1.5">
-                    <div className="flex justify-between text-sm"><span className="capitalize">{d}</span><span className="font-mono">{sample[k]} mm</span></div>
-                    <Slider aria-label={`Sample ${d}`} min={mn} max={Math.max(mn, mx)} step={st} value={[sample[k]]} onValueChange={([v]) => setSample((s) => ({ ...s, [k]: clampDimension(v ?? mn, mn, mx, st) }))} />
+                    <div className="flex justify-between text-sm"><span className="capitalize">{tr(d)}</span><span className="font-mono">{tx(sample[k])} {tr("mm")}</span></div>
+                    <Slider aria-label={tr`Sample ${d}`} min={mn} max={Math.max(mn, mx)} step={st} value={[sample[k]]} onValueChange={([v]) => setSample((s) => ({ ...s, [k]: clampDimension(v ?? mn, mn, mx, st) }))} />
                   </div>
                 );
               })}
@@ -383,15 +383,15 @@ function ItemPage() {
           </Card>
           {costs && result && (
             <Card>
-              <CardHeader><CardTitle className="text-lg">Price at these dimensions</CardTitle></CardHeader>
+              <CardHeader><CardTitle className="text-lg">{tr("Price at these dimensions")}</CardTitle></CardHeader>
               <CardContent className="space-y-2 text-sm">
                 {(["material", "hardware", "labor", "other"] as const).map((k) => (
-                  <div key={k} className="flex justify-between"><span className="capitalize text-muted-foreground">{k === "labor" ? "Labour" : k}</span><span>{eur(result.byKind[k])}</span></div>
+                  <div key={k} className="flex justify-between"><span className="capitalize text-muted-foreground">{k === "labor" ? tr("Labour") : tx(k)}</span><span>{eur(result.byKind[k])}</span></div>
                 ))}
-                <div className="flex justify-between border-t border-border pt-2 font-medium"><span>Cost price</span><span>{eur(result.cost)}</span></div>
-                <div className="flex justify-between text-muted-foreground"><span>Markup</span><span>{result.markupPct.toString()}%</span></div>
-                <div className="flex justify-between font-display text-2xl"><span>Sales price</span><span>{eur(result.sales)}</span></div>
-                <p className="text-xs text-muted-foreground">Excl. VAT · {org.rounding_mode === "per_total" ? "rounded on total" : "rounded per line"}{result.errors ? ` · ${result.errors} part(s) need attention` : ""}</p>
+                <div className="flex justify-between border-t border-border pt-2 font-medium"><span>{tr("Cost price")}</span><span>{eur(result.cost)}</span></div>
+                <div className="flex justify-between text-muted-foreground"><span>{tr("Markup")}</span><span>{result.markupPct.toString()}%</span></div>
+                <div className="flex justify-between font-display text-2xl"><span>{tr("Sales price")}</span><span>{eur(result.sales)}</span></div>
+                <p className="text-xs text-muted-foreground">{tr("Excl. VAT ·")} {org.rounding_mode === "per_total" ? tr("rounded on total") : tr("rounded per line")}{result.errors ? tr` · ${result.errors} part(s) need attention` : ""}</p>
               </CardContent>
             </Card>
           )}
@@ -404,16 +404,16 @@ function ItemPage() {
 function SourceSelect({ row, editable, mats, hw, lab, onChange }: {
   row: Draft; editable: boolean; mats: { id: string; name: string }[]; hw: { id: string; name: string }[]; lab: { id: string; name: string }[]; onChange: (p: Partial<Draft>) => void;
 }) {
-  if (row.kind === "other") return <Input disabled value="Uses unit cost override" aria-label="Source" />;
+  if (row.kind === "other") return <Input disabled value="Uses unit cost override" aria-label={tr("Source")} />;
   if (row.kind === "material") {
     const value = row.material_id ? `m:${row.material_id}` : row.material_slot ? `s:${row.material_slot}` : NONE;
     return (
       <Select value={value} disabled={!editable} onValueChange={(v) => onChange(v.startsWith("s:") ? { material_slot: v.slice(2), material_id: null } : v.startsWith("m:") ? { material_id: v.slice(2), material_slot: null } : { material_id: null, material_slot: null })}>
-        <SelectTrigger aria-label="Material source"><SelectValue /></SelectTrigger>
+        <SelectTrigger aria-label={tr("Material source")}><SelectValue /></SelectTrigger>
         <SelectContent>
-          <SelectItem value={NONE}>Choose…</SelectItem>
-          {Object.keys(SLOT_KINDS).map((s) => <SelectItem key={s} value={`s:${s}`}>Slot: {s}</SelectItem>)}
-          {mats.map((m) => <SelectItem key={m.id} value={`m:${m.id}`}>{m.name}</SelectItem>)}
+          <SelectItem value={NONE}>{tr("Choose…")}</SelectItem>
+          {Object.keys(SLOT_KINDS).map((s) => <SelectItem key={s} value={`s:${s}`}>{tr("Slot:")} {tx(s)}</SelectItem>)}
+          {mats.map((m) => <SelectItem key={m.id} value={`m:${m.id}`}>{tx(m.name)}</SelectItem>)}
         </SelectContent>
       </Select>
     );
@@ -422,20 +422,20 @@ function SourceSelect({ row, editable, mats, hw, lab, onChange }: {
   const val = (row.kind === "hardware" ? row.hardware_id : row.labor_operation_id) ?? NONE;
   return (
     <Select value={val} disabled={!editable} onValueChange={(v) => onChange(row.kind === "hardware" ? { hardware_id: v === NONE ? null : v } : { labor_operation_id: v === NONE ? null : v })}>
-      <SelectTrigger aria-label="Source"><SelectValue /></SelectTrigger>
-      <SelectContent><SelectItem value={NONE}>Choose…</SelectItem>{list.map((x) => <SelectItem key={x.id} value={x.id}>{x.name}</SelectItem>)}</SelectContent>
+      <SelectTrigger aria-label={tr("Source")}><SelectValue /></SelectTrigger>
+      <SelectContent><SelectItem value={NONE}>{tr("Choose…")}</SelectItem>{list.map((x) => <SelectItem key={x.id} value={x.id}>{tx(x.name)}</SelectItem>)}</SelectContent>
     </Select>
   );
 }
 
 function F({ label, id, children }: { label: string; id: string; children: React.ReactNode }) {
-  return <div className="space-y-1.5"><Label htmlFor={id}>{label}</Label>{children}</div>;
+  return <div className="space-y-1.5"><Label htmlFor={id}>{tx(label)}</Label>{children}</div>;
 }
 
 function FileButton({ accept, label, onFile }: { accept: string; label: string; onFile: (f: File) => void }) {
   return (
     <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-input px-3 py-1.5 text-sm hover:bg-secondary">
-      <Upload className="size-4" /> {label}
+      <Upload className="size-4" /> {tx(label)}
       <input type="file" accept={accept} className="sr-only" onChange={(e) => { const file = e.target.files?.[0]; if (file) onFile(file); e.target.value = ""; }} />
     </label>
   );

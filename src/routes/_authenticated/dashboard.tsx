@@ -1,3 +1,4 @@
+import { tr, tx } from "@/lib/i18n";
 import { pageMeta } from "@/lib/seo";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -8,7 +9,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useActiveOrg } from "@/lib/org";
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
-  head: () => ({ meta: [...pageMeta("Dashboard", "Your KitchenFlow workspace overview and recent organization activity.")] }),
+  head: () => ({ meta: [...pageMeta(tr("Dashboard"), tr("Your KitchenFlow workspace overview and recent organization activity."))] }),
   component: Dashboard,
 });
 
@@ -42,29 +43,29 @@ function Dashboard() {
   if (!org) return null;
   const s = stats.data;
   const checklist = [
-    { done: true, label: "Create your organization", to: "/onboarding" as const },
-    { done: org.updated_at !== org.created_at, label: "Review regional defaults and VAT", to: "/settings" as const },
-    { done: (s?.members ?? 0) > 1 || (s?.invites ?? 0) > 0, label: "Invite a team member", to: "/team" as const },
-    { done: !!s?.hasName, label: "Complete your profile", to: "/account" as const },
+    { done: true, label: tr("Create your organization"), to: "/onboarding" as const },
+    { done: org.updated_at !== org.created_at, label: tr("Review regional defaults and VAT"), to: "/settings" as const },
+    { done: (s?.members ?? 0) > 1 || (s?.invites ?? 0) > 0, label: tr("Invite a team member"), to: "/team" as const },
+    { done: !!s?.hasName, label: tr("Complete your profile"), to: "/account" as const },
   ];
   return (
     <>
-      <PageHeader title={`Welcome to ${org.name}`} description="An overview of your workspace." />
+      <PageHeader title={tr`Welcome to ${org.name}`} description={tr("An overview of your workspace.")} />
       <div className="grid gap-4 sm:grid-cols-3">
-        <Stat label="Team members" value={s?.members} />
-        <Stat label="Open invitations" value={s?.invites ?? "—"} />
-        <Stat label="Your role" value={org.role} />
+        <Stat label={tr("Team members")} value={s?.members} />
+        <Stat label={tr("Open invitations")} value={s?.invites ?? "—"} />
+        <Stat label={tr("Your role")} value={org.role} />
       </div>
       <div className="mt-6 grid gap-4 lg:grid-cols-2">
         <Card>
-          <CardHeader><CardTitle className="text-lg">Getting started</CardTitle></CardHeader>
+          <CardHeader><CardTitle className="text-lg">{tr("Getting started")}</CardTitle></CardHeader>
           <CardContent>
             <ul className="space-y-3">
               {checklist.map((c) => (
                 <li key={c.label}>
                   <Link to={c.to} className="flex items-center gap-3 text-sm hover:underline">
                     {c.done ? <CheckCircle2 className="size-4 text-accent" /> : <Circle className="size-4 text-muted-foreground" />}
-                    <span className={c.done ? "text-muted-foreground line-through" : ""}>{c.label}</span>
+                    <span className={c.done ? "text-muted-foreground line-through" : ""}>{tx(c.label)}</span>
                   </Link>
                 </li>
               ))}
@@ -73,7 +74,7 @@ function Dashboard() {
         </Card>
         {can("audit.view") && (
           <Card>
-            <CardHeader><CardTitle className="text-lg">Recent activity</CardTitle></CardHeader>
+            <CardHeader><CardTitle className="text-lg">{tr("Recent activity")}</CardTitle></CardHeader>
             <CardContent>
               {activity.data?.length ? (
                 <ul className="space-y-2 text-sm">
@@ -85,7 +86,7 @@ function Dashboard() {
                   ))}
                 </ul>
               ) : (
-                <p className="text-sm text-muted-foreground">No activity yet.</p>
+                <p className="text-sm text-muted-foreground">{tr("No activity yet.")}</p>
               )}
             </CardContent>
           </Card>
@@ -99,8 +100,8 @@ function Stat({ label, value }: { label: string; value: string | number | undefi
   return (
     <Card>
       <CardContent className="p-5">
-        <p className="text-sm text-muted-foreground">{label}</p>
-        <p className="mt-1 font-display text-3xl capitalize">{value ?? "…"}</p>
+        <p className="text-sm text-muted-foreground">{tx(label)}</p>
+        <p className="mt-1 font-display text-3xl capitalize">{tx(value) ?? "…"}</p>
       </CardContent>
     </Card>
   );
