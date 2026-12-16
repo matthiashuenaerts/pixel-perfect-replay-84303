@@ -30,26 +30,36 @@ const Toggle = ({ on, onClick, children, label, disabled = false }: { on: boolea
   <button type="button" title={label} aria-label={label} aria-pressed={on} disabled={disabled} onClick={onClick} className={`inline-flex h-8 items-center gap-1 rounded-md border px-2 text-xs font-medium disabled:opacity-40 [&_svg]:size-3.5 ${on ? "border-primary bg-primary text-primary-foreground" : "border-border bg-background hover:bg-muted"}`}>{children}</button>;
 
 /** The 3D workbench of the library cabinet builder: tools, views, cut, measuring and per-part editing. */
-export function CabinetStudio({ config, dims, mount, built, colors, editable, open, onToggle, onOpenAll, detail, onDetail, onConfig }: {
+export function CabinetStudio({ config, dims, mount, built, colors, editable, open, onToggle, onOpenAll, detail, onDetail, onConfig, selectedId, onSelectedId, bar, onDims, history, expert = true, hideWarnings = false }: {
   config: CabinetConfig; dims: { w: number; h: number; d: number }; mount: Mount; built: Built; colors: Partial<Record<Role, string>>; editable: boolean;
   /** Opened door and drawer ids. */ open: string[]; onToggle: (id: string) => void; onOpenAll: (on: boolean) => void;
   detail: boolean; onDetail: (on: boolean) => void; onConfig: (next: CabinetConfig) => void;
+  /** Selection kept by the parent (the guided builder); without it the workbench keeps its own. */
+  selectedId?: string | null; onSelectedId?: (id: string | null) => void;
+  /** Quick actions shown at the selected part. */
+  bar?: (part: Part) => React.ReactNode;
+  onDims?: (patch: { w?: number; h?: number; d?: number }) => void;
+  /** Undo and redo kept by the parent, covering every setting. */
+  history?: { undo: () => void; redo: () => void; canUndo: boolean; canRedo: boolean };
+  /** False leaves out the parts list, exact fields and drag settings. */
+  expert?: boolean; hideWarnings?: boolean;
 }) {
-  const [tool, setTool] = useState<Tool>("select"), [selected, setSelected] = useState<string | null>(null), [hover, setHover] = useState<string | null>(null);
+  const [tool, setTool] = useState<Tool>("select"), [ownSelected, setOwnSelected] = useState<string | null>(null), [hover, setHover] = useState<string | null>(null);
+  const selected = selectedId !== undefined ? selectedId : ownSelected, setSelected = (id: string | null) => { setOwnSelected(id); onSelectedId?.(id); };
   const [xray, setXray] = useState(false), [explode, setExplode] = useState(0), [step, setStep] = useState(5), [magnet, setMagnet] = useState(true);
   const [cut, setCut] = useState<{ axis: "x" | "y" | "z" | null; at: number }>({ axis: null, at: 0.5 }), [view, setView] = useState<{ name: ViewName; n: number }>({ name: "iso", n: 0 });
-  const [ortho, setOrtho] = useState(false), [showDims, setShowDims] = useState(false), [focus, setFocus] = useState(false), [measures, setMeasures] = useState<Measure[]>([]), [filter, setFilter] = useState("");
+  const [ortho, setOrtho] = useState(false), [showDims, setShowDims] = useState(!!onDims), [focus, setFocus] = useState(false), [measures, setMeasures] = useState<Measure[]>([]), [filter, setFilter] = useState("");
   const undo = useRef<CabinetConfig[]>([]), redo = useRef<CabinetConfig[]>([]), [, bump] = useState(0);
   const parts = useMemo(() => flatParts(built), [built]), part = selected ? parts.find((p) => p.id === selected) : undefined;
   const editing = tool === "move" || tool === "size" || tool === "rotate", hidden = hiddenParts(config), base = interiorBase(config, dims, mount);
   const change = (next: CabinetConfig | null | undefined, message?: string) => {
     if (!next) { toast.error("Het maximum aantal is bereikt."); return; }
     if (next === config) return;
-    undo.current = [...undo.current.slice(-49), config]; redo.current = []; bump((n) => n + 1);
+    if (!history) { undo.current = [...undo.current.slice(-49), config]; redo.current = []; bump((n) => n + 1); }
     onConfig(next); if (message) toast.success(message);
   };
-  const back = () => { const prev = undo.current.pop(); if (!prev) return; redo.current.push(config); bump((n) => n + 1); onConfig(prev); };
-  const again = () => { const next = redo.current.pop(); if (!next) return; undo.current.push(config); bump((n) => n + 1); onConfig(next); };
+  const back = () => { if (history) { history.undo(); return; } const prev = undo.current.pop(); if (!prev) return; redo.current.push(config); bump((n) => n + 1); onConfig(prev); };
+  const again = () => { if (history) { history.redo(); return; } const next = redo.current.pop(); if (!next) return; undo.current.push(config); bump((n) => n + 1); onConfig(next); };
   const patch = (target: Part, p: PartPatch, snap = false) => {
     let next = p;
     if (p.pos && snap && magnet) { const moved = [0, 1, 2].map((i) => Math.abs((p.pos?.[i] ?? 0) - (target.pos[i] ?? 0)) > 0.05) as [boolean, boolean, boolean]; next = { ...p, pos: snapFaces(target, p.pos, parts, moved) }; }
@@ -93,8 +103,8 @@ export function CabinetStudio({ config, dims, mount, built, colors, editable, op
       <Toggle on={tool === "divider"} disabled={!editable} label="Tussenschot plaatsen: klik in de kast op de gewenste plaats" onClick={() => pick(tool === "divider" ? "select" : "divider")}>+ Tussenschot</Toggle>
       {NEW.map((n) => <Button key={n.label} type="button" size="sm" variant="outline" className="h-8 px-2 text-xs" disabled={!editable} onClick={() => added(addOwnPart(config, { name: n.label, role: n.role, size: n.size, pos: n.role === "front" ? [25, dims.h - n.size[1] / 2, dims.d + n.size[2] / 2] : mid }))}>+ {n.label}</Button>)}
       <span className="mx-1 h-6 w-px bg-border" />
-      <Button type="button" size="icon" variant="outline" className="size-8" title="Ongedaan maken (Ctrl+Z)" aria-label="Ongedaan maken" disabled={!undo.current.length} onClick={back}><Undo2 /></Button>
-      <Button type="button" size="icon" variant="outline" className="size-8" title="Opnieuw (Ctrl+Y)" aria-label="Opnieuw" disabled={!redo.current.length} onClick={again}><Redo2 /></Button>
+      <Button type="button" size="icon" variant="outline" className="size-8" title="Ongedaan maken (Ctrl+Z)" aria-label="Ongedaan maken" disabled={history ? !history.canUndo : !undo.current.length} onClick={back}><Undo2 /></Button>
+      <Button type="button" size="icon" variant="outline" className="size-8" title="Opnieuw (Ctrl+Y)" aria-label="Opnieuw" disabled={history ? !history.canRedo : !redo.current.length} onClick={again}><Redo2 /></Button>
     </div>
     <div className="flex flex-wrap items-center gap-1.5">
       <div className="flex rounded-md bg-muted p-1" role="group" aria-label="Aanzicht">
@@ -116,7 +126,7 @@ export function CabinetStudio({ config, dims, mount, built, colors, editable, op
         </div>
         <Slider aria-label="Plaats van de doorsnede" min={0.02} max={1} step={0.01} value={[cut.at]} disabled={!cut.axis} onValueChange={([v]) => setCut((c) => ({ ...c, at: v ?? 0.5 }))} />
       </div>
-      {editable && <div className="flex flex-wrap items-center gap-1.5 text-xs sm:col-span-2">Stap bij slepen
+      {editable && expert && <div className="flex flex-wrap items-center gap-1.5 text-xs sm:col-span-2">Stap bij slepen
         {[1, 5, 10, 32].map((n) => <button key={n} type="button" aria-pressed={step === n} className={`rounded border px-1.5 py-0.5 text-[11px] ${step === n ? "border-primary bg-primary text-primary-foreground" : "border-border"}`} onClick={() => setStep(n)}>{n} mm</button>)}
         <label className="ml-2 flex items-center gap-1.5"><input type="checkbox" checked={magnet} onChange={(e) => setMagnet(e.target.checked)} />Magnetisch tegen andere panelen</label>
         {measures.length > 0 && <Button type="button" size="sm" variant="ghost" className="ml-auto h-7 px-2 text-xs" onClick={() => setMeasures([])}>Metingen wissen ({measures.length})</Button>}
@@ -127,16 +137,16 @@ export function CabinetStudio({ config, dims, mount, built, colors, editable, op
       <Suspense fallback={<p className="p-4 text-sm text-muted-foreground">3D-weergave laden…</p>}>
         <CabinetPreview built={built} dims={dims} colors={colors} xray={xray} explode={editing ? 0 : explode} onHover={setHover} open={openIds} onToggle={onToggle}
           tool={tool} selected={selected} onSelect={setSelected} step={step} cut={cut} view={view} ortho={ortho} showDims={showDims} focus={focus} measures={measures}
-          onMeasure={(m) => setMeasures((all) => [...all.slice(-19), m])}
+          onMeasure={(m) => setMeasures((all) => [...all.slice(-19), m])} {...(onDims && editable ? { onDims } : {})} {...(bar && part ? { bar: bar(part) } : {})}
           onPart={(id, p) => { const target = parts.find((x) => x.id === id); if (target && editable) patch(target, p, true); }}
           onPlace={(kind, point) => { if (!editable) return; change(kind === "shelf" ? addShelf(config, point[1], dims, mount) : addDivider(config, point[0], dims, mount), kind === "shelf" ? "Legplank geplaatst" : "Tussenschot geplaatst"); }} />
       </Suspense>
       <p className="pointer-events-none absolute left-2 top-2 max-w-[calc(100%-1rem)] rounded bg-background/85 px-2 py-1 text-xs">{hover ?? `${dims.w} × ${dims.h} × ${dims.d} mm · ${info?.hint ?? (tool === "shelf" ? "Klik in de kast op de hoogte van de nieuwe legplank." : "Klik in de kast op de plaats van het nieuwe tussenschot.")}`}</p>
       {xray && <p className="pointer-events-none absolute bottom-2 left-2 flex flex-wrap gap-3 rounded bg-background/85 px-2 py-1 text-[11px]"><span><i className="mr-1 inline-block size-2 rounded-full" style={{ background: "#e07b1a" }} />hout (deuvel, lamello, domino)</span><span><i className="mr-1 inline-block size-2 rounded-full" style={{ background: "#2563eb" }} />metaal (excenter, schroef, scharnier)</span><span><i className="mr-1 inline-block size-2 rounded-full" style={{ background: "#7c3aed" }} />kunststof (Clamex, poten)</span></p>}
     </div>
-    {built.warnings.length > 0 && <div className="rounded-md border border-destructive/40 p-2">{built.warnings.map((n) => <p key={n} className="flex gap-1 text-xs text-destructive"><TriangleAlert className="mt-0.5 size-3 shrink-0" />{n}</p>)}</div>}
+    {!hideWarnings && built.warnings.length > 0 && <div className="rounded-md border border-destructive/40 p-2">{built.warnings.map((n) => <p key={n} className="flex gap-1 text-xs text-destructive"><TriangleAlert className="mt-0.5 size-3 shrink-0" />{n}</p>)}</div>}
 
-    <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
+    {expert && <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
       <div className="min-w-0 rounded-md border border-border p-2">
         <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 pb-1.5"><p className="text-xs font-medium">Onderdelen ({parts.filter((p) => !p.id.startsWith("cx-")).length})</p><Input aria-label="Onderdeel zoeken" placeholder="Zoeken" className="h-7 w-32 px-2 text-xs" value={filter} onChange={(e) => setFilter(e.target.value)} onKeyDown={(e) => e.stopPropagation()} /></div>
         <div className="max-h-56 overflow-y-auto">
@@ -180,6 +190,6 @@ export function CabinetStudio({ config, dims, mount, built, colors, editable, op
           </>}
         </div>}
       </div>
-    </div>
+    </div>}
   </div>;
 }

@@ -31,6 +31,10 @@ export type PreviewProps = {
   measures: Measure[]; onMeasure: (m: Measure) => void;
   /** A click with an "add" tool, in cabinet millimetres. */
   onPlace: (kind: "shelf" | "divider", point: V3) => void;
+  /** Small action bar shown at the selected part. */
+  bar?: React.ReactNode;
+  /** Makes the main dimensions editable: drag the dot at the end of a dimension line or type the number. */
+  onDims?: (patch: { w?: number; h?: number; d?: number }) => void;
 };
 const BASE: Record<Role, string> = {
   carcass: "#e9e4da", interior: "#f1ede5", shelf: "#f1ede5", back: "#dcd5c7", plinth: "#8d877c", front: "#b9b1a5", glass: "#bfe0ea", drawer: "#6d7073", handle: "#2b2b2b", metal: "#b8bcc0",
@@ -102,11 +106,47 @@ function MeasureView({ m, center }: { m: Measure; center: V3 }) {
     <Tag at={[(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2]} tone="#dc2626">{Math.round(len * 10) / 10} {tr("mm")}{parts.length > 1 ? ` · ${parts.join(" · ")}` : ""}</Tag>
   </>;
 }
-function Dimensions({ dims, center }: { dims: PreviewProps["dims"]; center: V3 }) {
-  const o = 70, { w, h, d } = dims, lines: [V3, V3, string][] = [
-    [[0, -o, d + o], [w, -o, d + o], `B ${Math.round(w)}`], [[-o, 0, d + o], [-o, h, d + o], `H ${Math.round(h)}`], [[w + o, -o, 0], [w + o, -o, d], `D ${Math.round(d)}`],
+type Axis = 0 | 1 | 2;
+/** A dot that is dragged along one axis; reports the distance in millimetres from where the drag started. */
+function DragDot({ at, axis, onDelta, onEnd }: { at: V3; axis: Axis; onDelta: (mm: number) => void; onEnd: () => void }) {
+  const controls = useThree((st) => st.controls) as unknown as { enabled: boolean } | null, start = useRef<Vector3 | null>(null), [hot, setHot] = useState(false);
+  const dir = useMemo(() => new Vector3(axis === 0 ? 1 : 0, axis === 1 ? 1 : 0, axis === 2 ? 1 : 0), [axis]);
+  const along = (e: ThreeEvent<PointerEvent>) => {
+    const o = start.current; if (!o) return 0;
+    const w0 = o.clone().sub(e.ray.origin), b = dir.dot(e.ray.direction), d = dir.dot(w0), f = e.ray.direction.dot(w0), den = 1 - b * b;
+    return den < 1e-4 ? 0 : (b * f - d) / den;
+  };
+  const stop = (e: ThreeEvent<PointerEvent>) => { if (!start.current) return; e.stopPropagation(); (e.target as Element).releasePointerCapture?.(e.pointerId); start.current = null; if (controls) controls.enabled = true; onEnd(); };
+  return <mesh position={at} renderOrder={6} onPointerOver={(e) => { e.stopPropagation(); setHot(true); }} onPointerOut={() => setHot(false)}
+    onPointerDown={(e) => { e.stopPropagation(); start.current = new Vector3(...at); (e.target as Element).setPointerCapture?.(e.pointerId); if (controls) controls.enabled = false; }}
+    onPointerMove={(e) => { if (start.current) { e.stopPropagation(); onDelta(Math.round(along(e) * 1000)); } }} onPointerUp={stop} onPointerCancel={stop}>
+    <sphereGeometry args={[hot ? 0.022 : 0.017, 16, 16]} /><meshBasicMaterial color={SELECT} depthTest={false} />
+  </mesh>;
+}
+function Dimensions({ dims, center, onDims }: { dims: PreviewProps["dims"]; center: V3; onDims?: PreviewProps["onDims"] }) {
+  const o = 70, { w, h, d } = dims, [drag, setDrag] = useState<{ key: "w" | "h" | "d"; by: number } | null>(null), live = useRef(drag);
+  live.current = drag;
+  const lines: { key: "w" | "h" | "d"; a: V3; b: V3; text: string; axis: Axis; size: number; min: number; max: number }[] = [
+    { key: "w", a: [0, -o, d + o], b: [w, -o, d + o], text: "B", axis: 0, size: w, min: 100, max: 3000 }, { key: "h", a: [-o, 0, d + o], b: [-o, h, d + o], text: "H", axis: 1, size: h, min: 100, max: 3000 },
+    { key: "d", a: [w + o, -o, 0], b: [w + o, -o, d], text: "D", axis: 2, size: d, min: 100, max: 1200 },
   ];
-  return <>{lines.map(([a, b, text]) => { const p = mm(a, center), q = mm(b, center); return <group key={text}><Line points={[p, q]} color="#111827" lineWidth={1.5} /><Tag at={[(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2]}>{tx(text)}</Tag></group>; })}</>;
+  return <>{lines.map((l) => {
+    const by = drag?.key === l.key ? drag.by : 0, end: V3 = [l.b[0] + (l.axis === 0 ? by : 0), l.b[1] + (l.axis === 1 ? by : 0), l.b[2] + (l.axis === 2 ? by : 0)], p = mm(l.a, center), q = mm(end, center), fixed = mm(l.b, center);
+    const value = Math.max(l.min, Math.min(l.max, Math.round((l.size + by) / 5) * 5)), mid: V3 = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2];
+    return <group key={l.key}>
+      <Line points={[p, q]} color={by ? SELECT : "#111827"} lineWidth={1.5} />
+      {onDims ? <>
+        {by ? <Tag at={mid} tone={SELECT}>{l.text} {value}</Tag> : <Html position={mid} center zIndexRange={[20, 0]}>
+          <label style={{ display: "flex", alignItems: "center", gap: 3, background: "#111827", color: "#fff", font: "600 11px/1.2 ui-sans-serif, system-ui", padding: "2px 5px", borderRadius: 4 }}>{l.text}
+            <input type="number" aria-label={l.key === "w" ? "Breedte" : l.key === "h" ? "Hoogte" : "Diepte"} key={l.size} defaultValue={Math.round(l.size)} style={{ width: 46, background: "transparent", color: "#fff", border: 0, outline: "none", font: "inherit" }}
+              onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") e.currentTarget.blur(); }}
+              onBlur={(e) => { const v = Math.round(Number(e.target.value)); if (Number.isFinite(v) && v !== Math.round(l.size)) onDims({ [l.key]: Math.max(l.min, Math.min(l.max, v)) }); else e.target.value = String(Math.round(l.size)); }} />
+          </label></Html>}
+        <DragDot at={by ? q : fixed} axis={l.axis} onDelta={(delta) => setDrag({ key: l.key, by: delta })}
+          onEnd={() => { const cur = live.current; setDrag(null); if (cur && cur.key === l.key && cur.by) onDims({ [l.key]: Math.max(l.min, Math.min(l.max, Math.round((l.size + cur.by) / 5) * 5)) }); }} />
+      </> : <Tag at={mid}>{l.text} {Math.round(l.size)}</Tag>}
+    </group>;
+  })}</>;
 }
 
 export default function CabinetPreview(p: PreviewProps) {
@@ -148,7 +188,8 @@ export default function CabinetPreview(p: PreviewProps) {
     </group>
     {gizmo && <TransformControls object={target} mode={tool === "move" ? "translate" : tool === "rotate" ? "rotate" : "scale"} space={tool === "move" ? "world" : "local"} size={0.8}
       translationSnap={p.step > 0 ? p.step / 1000 : null} rotationSnap={Math.PI / 12} showX={tool !== "rotate"} showZ={tool !== "rotate"} onMouseUp={commit} />}
-    {p.showDims && <Dimensions dims={dims} center={center} />}
+    {p.showDims && <Dimensions dims={dims} center={center} {...(p.onDims ? { onDims: p.onDims } : {})} />}
+    {p.bar && picked && tool === "select" && <Html position={mm([picked.pos[0], picked.pos[1] + picked.size[1] / 2, picked.pos[2] + picked.size[2] / 2], center)} center zIndexRange={[30, 0]}><div style={{ transform: "translateY(-150%)" }} onPointerDown={(e) => e.stopPropagation()}>{p.bar}</div></Html>}
     {p.measures.map((m, i) => <MeasureView key={i} m={m} center={center} />)}
     {from && <mesh position={mm(from, center)} renderOrder={5}><sphereGeometry args={[0.008, 12, 12]} /><meshBasicMaterial color="#dc2626" depthTest={false} /></mesh>}
     <gridHelper args={[6, 60, "#c9c4ba", "#e2ded6"]} position={[0, -dims.h / 2000 - 0.001, 0]} />

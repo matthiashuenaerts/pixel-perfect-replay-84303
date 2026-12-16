@@ -2,7 +2,7 @@ import { tr, tx } from "@/lib/i18n";
 import { pageMeta } from "@/lib/seo";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Decimal from "decimal.js";
 import { ArrowLeft, Copy, DoorClosed, DoorOpen, ListPlus, Plus, Trash2, TriangleAlert, Upload } from "lucide-react";
 import { toast } from "sonner";
@@ -24,8 +24,7 @@ import {
   SLOT_KINDS, validateImageReference, uploadLibraryFile, useSignedUrl, type ComponentRow, type Item,
 } from "@/lib/library";
 import { useActiveOrg } from "@/lib/org";
-import { CabinetConfigurator } from "@/components/projects/CabinetConfigurator";
-import { CabinetStudio } from "@/components/library/CabinetStudio";
+import { CabinetBuilder } from "@/components/library/builder/CabinetBuilder";
 import { lineCategory, linkLines } from "@/lib/planner/hardware";
 import { PRESETS, buildCabinet, countComponents, deriveConfig, hardwareList, presetConfig, type CabinetConfig, type Mount, type Role } from "@/lib/planner/cabinet";
 import { libraryConfig, newScene, placeItem, rectangleRoom, snapshotItem, type Scene } from "@/lib/planner/model";
@@ -71,6 +70,15 @@ function ItemPage() {
   useEffect(() => { if (comps.data) { setRows(comps.data); setRemoved([]); } }, [comps.data]);
   const image = useSignedUrl(f?.image_path);
   const [open, setOpen] = useState<string[]>([]), [detail, setDetail] = useState(true);
+  /** Undo and redo over every builder setting; quick successive changes (dragging a colour) count as one. */
+  const hist = useRef<{ undo: { f: Item; sample: typeof sample }[]; redo: { f: Item; sample: typeof sample }[]; at: number }>({ undo: [], redo: [], at: 0 }), [, bump] = useState(0);
+  const saveRef = useRef<() => void>(() => {});
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); saveRef.current(); } };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, []);
+  const dirty = useMemo(() => !!f && !!item && (JSON.stringify(f) !== JSON.stringify(item) || removed.length > 0 || JSON.stringify(rows) !== JSON.stringify(comps.data ?? [])), [f, item, rows, removed, comps.data]);
   const base = useMemo(() => newScene(rectangleRoom()), []);
   const isCabinet = !!f && (f.mount === "floor" || f.mount === "wall" || f.mount === "tall");
   const mount: Mount = f?.mount === "wall" ? "wall" : f?.mount === "tall" ? "tall" : "floor";
@@ -153,7 +161,9 @@ function ItemPage() {
 
   const frontColor = mats.data?.find((m) => m.id === slots["front"])?.color;
   const dimPatch = (w: number, h: number, d: number) => ({ width_mm: w, width_min: Math.min(f.width_min, w), width_max: Math.max(f.width_max, w), height_mm: h, height_min: Math.min(f.height_min, h), height_max: Math.max(f.height_max, h), depth_mm: d, depth_min: Math.min(f.depth_min, d), depth_max: Math.max(f.depth_max, d) });
-  const applyConfig = (next: CabinetConfig, extra: Partial<Item> = {}) => { const n = countComponents(next); setF((p) => (p ? { ...p, ...extra, config: next as never, door_count: n.doors, drawer_count: n.drawers, shelf_count: n.shelves } : p)); };
+  const remember = () => { const h = hist.current, now = Date.now(); if (now - h.at > 400 || !h.undo.length) h.undo = [...h.undo.slice(-59), { f, sample }]; h.at = now; h.redo = []; bump((n) => n + 1); };
+  const travel = (from: "undo" | "redo") => { const h = hist.current, snap = h[from].pop(); if (!snap) return; h[from === "undo" ? "redo" : "undo"].push({ f, sample }); h.at = 0; setF(snap.f); setSample(snap.sample); bump((n) => n + 1); };
+  const applyConfig = (next: CabinetConfig, extra: Partial<Item> = {}) => { remember(); const n = countComponents(next); setF((p) => (p ? { ...p, ...extra, config: next as never, door_count: n.doors, drawer_count: n.drawers, shelf_count: n.shelves } : p)); };
   const placed = config ? { ...placeItem(f, base.rooms[0]?.id ?? PREVIEW_ID), id: PREVIEW_ID, w: sample.w, h: sample.h, d: sample.d, config } : null;
   const scene: Scene | null = placed ? { ...base, items: [placed] } : null;
   function fromScene(next: Scene) {
@@ -167,6 +177,22 @@ function ItemPage() {
     setSample(dims); setOpen([]);
     applyConfig(presetConfig(preset, dims), { ...dimPatch(dims.w, dims.h, dims.d), mount: preset.mount });
   }
+  const resize = (patch: Partial<typeof sample>) => { const next = { ...sample, ...patch }; remember(); setSample(next); setF((p) => (p ? { ...p, ...dimPatch(next.w, next.h, next.d) } : p)); };
+  const variants = async (widths: number[]) => {
+    const stem = f.name.replace(/\s\d{2,4}(\s?(mm|cm))?$/i, ""); let made = 0;
+    for (const w of widths) {
+      const { data, error } = await supabase.rpc("duplicate_library_item", { _item: itemId, _org: orgId });
+      if (error || !data) { toast.error(error?.message ?? tr("Something went wrong")); break; }
+      const name = `${stem} ${w}`.slice(0, 120);
+      const up = await supabase.from("library_items").update({ name, width_mm: w, width_min: Math.min(f.width_min, w), width_max: Math.max(f.width_max, w), ...(saved ? { config: { ...saved, name } as never } : {}) }).eq("id", data);
+      if (up.error) { toast.error(up.error.message); break; }
+      made += 1;
+    }
+    await qc.invalidateQueries({ queryKey: ["lib"] });
+    if (made) toast.success(tr`${made} maatvarianten toegevoegd aan de bibliotheek.`);
+  };
+  const others = (items.data ?? []).filter((i) => i.id !== itemId && !!i.config && (i.mount === "floor" || i.mount === "wall" || i.mount === "tall"));
+  saveRef.current = () => { if (editable && !busy && dirty) void save(); };
   const tone = (slot: string) => mats.data?.find((m) => m.id === slots[slot])?.color;
   const colors: Partial<Record<Role, string>> = {};
   for (const [role, slot] of [["front", "front"], ["carcass", "carcass"], ["interior", "interior"], ["shelf", "shelf"], ["back", "back"], ["plinth", "plinth"], ["handle", "handle"]] as const) {
@@ -213,17 +239,16 @@ function ItemPage() {
 
       {isCabinet && config && built && scene && placed && (
         <Card className="mb-6 overflow-hidden">
-          <CardHeader className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
-            <div className="min-w-0"><CardTitle className="text-lg">{tr("Kastbouwer")}</CardTitle><p className="text-sm text-muted-foreground">{tr("Stel de kast op, kies verbindingen en beslag en bekijk het resultaat in 3D.")} {saved ? "" : tr("Nog niet opgebouwd: dit is een voorstel uit de artikelgegevens.")}</p></div>
-            {costs && editable && <Button type="button" size="sm" variant="outline" onClick={hardwareToCosts}><ListPlus /> {tr("Beslaglijst naar kostprijs")}</Button>}
+          <CardHeader>
+            <CardTitle className="text-lg">{tr("Kastbouwer")}</CardTitle>
+            <p className="text-sm text-muted-foreground">{tr("Volg de stappen of klik gewoon op een onderdeel van de kast: de juiste instellingen openen vanzelf.")} {saved ? "" : tr("Nog niet opgebouwd: dit is een voorstel uit de artikelgegevens.")}</p>
           </CardHeader>
-          <CardContent className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_400px]">
-            <CabinetStudio config={config} dims={sample} mount={mount} built={built} colors={colors} editable={editable} detail={detail} onDetail={setDetail} onConfig={(next) => applyConfig(next)}
-              open={open.map((k) => k.slice(PREVIEW_ID.length + 1))} onOpenAll={(on) => setOpen(on ? moverIds.map((m) => `${PREVIEW_ID}:${m}`) : [])}
-              onToggle={(m) => { const key = `${PREVIEW_ID}:${m}`; setOpen((o) => (o.includes(key) ? o.filter((x) => x !== key) : [...o, key])); }} />
-            <div className="min-w-0 lg:max-h-[1100px] lg:overflow-y-auto lg:pr-1">
-              <CabinetConfigurator library item={placed} scene={scene} materials={mats.data ?? []} selected={[PREVIEW_ID]} readonly={!editable} onChange={fromScene} open={open} onOpen={setOpen} onType={replaceType} catalogue={costs ? hw.data ?? [] : []} sets={sets.data ?? []} {...(editable ? { onCreateArticles: createArticles } : {})} />
-            </div>
+          <CardContent>
+            <CabinetBuilder name={f.name} config={config} dims={sample} mount={mount} built={built} colors={colors} editable={editable} scene={scene} placed={placed} materials={mats.data ?? []} catalogue={hw.data ?? []} sets={sets.data ?? []}
+              open={open} onOpen={setOpen} detail={detail} onDetail={setDetail} onConfig={(next) => applyConfig(next)} onScene={fromScene} onType={replaceType} onDims={resize} onName={(name) => set("name", name)}
+              history={{ undo: () => travel("undo"), redo: () => travel("redo"), canUndo: hist.current.undo.length > 0, canRedo: hist.current.redo.length > 0 }} dirty={dirty} busy={busy}
+              price={costs && result ? { cost: eur(result.cost), sales: eur(result.sales) } : null} others={others} onCopy={(next, slots) => applyConfig(next, slots ? { material_slots: slots } : {})}
+              {...(editable ? { onSave: save, onCreateArticles: createArticles, onVariants: variants } : {})} {...(costs && editable ? { onHardwareToCosts: hardwareToCosts } : {})} />
           </CardContent>
         </Card>
       )}

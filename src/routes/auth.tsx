@@ -32,6 +32,9 @@ const TITLES: Record<Mode, string> = {
   forgot: "Reset your password",
 };
 
+/** The request never reached the sign-in service (it was restarting, or the connection dropped). */
+const unreachable = (err: unknown) => err instanceof Error && (err.name === "AuthRetryableFetchError" || /failed to fetch|networkerror|load failed/i.test(err.message));
+
 function AuthPage() {
   const { mode = "signin", invite } = Route.useSearch();
   const navigate = useNavigate();
@@ -50,7 +53,12 @@ function AuthPage() {
     setNotice(null);
     try {
       if (mode === "signin") {
-        const { error } = await supabase.auth.signInWithPassword({ email, password });
+        let { error } = await supabase.auth.signInWithPassword({ email, password });
+        if (error && unreachable(error)) {
+          toast.info(tr("The server isn't answering yet. Trying once more…"));
+          await new Promise((done) => setTimeout(done, 4000));
+          ({ error } = await supabase.auth.signInWithPassword({ email, password }));
+        }
         if (error) throw error;
         if (invite) navigate({ to: "/invite/$token", params: { token: invite } });
         else navigate({ to: "/dashboard" });
@@ -73,7 +81,7 @@ function AuthPage() {
         setNotice("If an account exists for this address, we've sent a reset link.");
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : tr("Something went wrong"));
+      toast.error(unreachable(err) ? tr("The server can't be reached right now. Wait a minute and try again.") : err instanceof Error ? err.message : tr("Something went wrong"));
     } finally {
       setBusy(false);
     }

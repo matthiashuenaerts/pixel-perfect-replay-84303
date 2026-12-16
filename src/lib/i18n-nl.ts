@@ -1152,4 +1152,6 @@ export const NL_APP: Record<string, string> = {
   "Texture scale": "Textuurschaal",
   "Waste": "Afval",
   "Use a direct http or https image URL": "Gebruik een directe http- of https-afbeeldings-URL",
+  "The server isn't answering yet. Trying once more…": "De server antwoordt nog niet. We proberen het nog één keer…",
+  "The server can't be reached right now. Wait a minute and try again.": "De server is even niet bereikbaar. Wacht een minuut en probeer het opnieuw.",
 };
