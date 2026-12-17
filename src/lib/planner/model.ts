@@ -45,7 +45,7 @@ const roomSchema = z.object({
   walls: z.array(wallSchema).max(2000),
   features: z.array(featureSchema).max(1000),
   references: z
-    .array(z.object({ points: z.array(point), text: z.string().optional() }))
+    .array(z.object({ points: z.array(point), text: z.string().optional(), /** Layer in the imported drawing. */ layer: z.string().max(200).optional(), /** Name of the imported drawing this line belongs to. */ source: z.string().max(200).optional() }))
     .default([]),
 });
 const snapshotSchema = z.object({
@@ -191,7 +191,7 @@ export const WINDOW_VIEWS: Record<string, string> = { auto: "Automatic (follows 
 export type Point = z.infer<typeof point>;
 export type Wall = z.infer<typeof wallSchema>;
 export type Feature = z.infer<typeof featureSchema>;
-export type Tool = "select" | "pan" | "wall" | Feature["kind"];
+export type Tool = "select" | "pan" | "wall" | "attach" | "layout" | Feature["kind"];
 export type PlanLayers = {
   references: boolean;
   walls: boolean;

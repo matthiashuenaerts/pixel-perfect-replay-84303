@@ -27,3 +27,4 @@
 - [ ] Dutch still missing: formula error messages, French app text, names already stored in projects (sheet names, run names).
 - [x] Guided cabinet builder: eight steps, click a part to edit it, drag-and-drop front and inside view, one-click layouts and styles, picture tiles, material swatches, draggable sizes, warnings with "Los op", cut list, size variants, copy settings from another cabinet, undo over all settings, clearer login message when the server is unreachable. Code checks and tests (incl. a render test of every step) pass; not opened in the signed-in app.
 - [ ] Builder follow-up: saving own style presets (needs a place in the database).
+- [x] DXF layout in a room: import, move, draw walls on it, automatic walls (outline or drawn thickness), attach tool with corner/middle snap and typed distance from the closest corner in plan and 3D. Code checks and tests pass; not opened in the signed-in app.

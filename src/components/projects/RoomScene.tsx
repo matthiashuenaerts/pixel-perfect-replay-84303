@@ -46,6 +46,8 @@ export type SceneProps = {
   moveTargetPoints?: [number, number, number][] | undefined;
   /** Height (m) of the grab point of a cabinet that hangs on the pointer. */
   moveHeight?: number | undefined;
+  /** The line a hanging cabinet will land on, its closest corner and the landing point (metres). */
+  moveGuide?: { a: [number, number, number]; b: [number, number, number]; corner: [number, number, number]; point: [number, number, number] } | undefined;
   onMoveCursor?: ((point: [number, number, number]) => void) | undefined;
   wireframeMode?: boolean | undefined;
   parallelView?: boolean | undefined;
@@ -589,6 +591,14 @@ export function RoomScene(props: SceneProps) {
   const lit = Math.max(1, Math.ceil(spots.length / 4));
   const floorLook = { wood: [0.48, 0.5], tile: [0.28, 1.2], marble: [0.12, 0], concrete: [0.6, 0.4] }[appearance.floor] ?? [0.5, 0];
   const proceduralEnvironment = <Environment resolution={128}><Lightformer intensity={3 * appearance.intensity} position={[center[0], 5, center[2]]} rotation-x={Math.PI / 2} scale={[8, 8, 1]} /><Lightformer intensity={1.5} position={[center[0] - 5, 2, center[2]]} rotation-y={Math.PI / 2} scale={[5, 4, 1]} color={palette.sky} /><Lightformer intensity={1} position={[center[0] + 5, 2, center[2]]} rotation-y={-Math.PI / 2} scale={[5, 4, 1]} color={palette.light} /></Environment>;
+  const layoutLines = useMemo(() => {
+    const out: [number, number, number][] = [];
+    for (const r of room.references) {
+      if (r.text !== undefined) continue;
+      for (let i = 1; i < r.points.length && out.length < 16000; i++) { const p = r.points[i - 1], q = r.points[i]; if (p && q) out.push([p.x / 1000, 0.006, p.y / 1000], [q.x / 1000, 0.006, q.y / 1000]); }
+    }
+    return out;
+  }, [room.references]);
   const reportMeasureHover = (event: ThreeEvent<PointerEvent>) => {
     if ((!props.measureMode && !props.movePickMode && !props.moveTargetMode) || !props.onMeasureHover) return;
     const pointerX = (event.pointer.x + 1) * size.width / 2, pointerY = (1 - event.pointer.y) * size.height / 2;
@@ -659,6 +669,12 @@ export function RoomScene(props: SceneProps) {
     {scene.items.filter((i) => i.roomId === room.id && !i.hidden && (!props.isolatedItemId || i.id === props.isolatedItemId)).map((item) => <Cabinet key={item.id} {...props} item={item} />)}
     {!props.isolatedItemId && scene.decor.filter((d) => d.roomId === room.id).map((decor) => <Decoration key={decor.id} {...props} decor={decor} />)}
     {(props.measureMode || props.movePickMode || props.moveTargetMode) && props.measureHoverPoints?.map((point, index) => <MeasureMarker key={`measure-hover-${index}`} point={point} color={index === props.measureDepthIndex ? "#f97316" : "#06b6d4"} pixels={index === props.measureDepthIndex ? 16 : 9} />)}
+    {props.moveTargetMode && layoutLines.length > 1 && <Line points={layoutLines} segments color="#0ea5e9" lineWidth={1.2} depthTest={false} renderOrder={25} userData={{ helper: true }} raycast={() => null} />}
+    {props.moveTargetMode && props.moveGuide && <group userData={{ helper: true }}>
+      <Line points={[props.moveGuide.a, props.moveGuide.b]} color="#ea580c" lineWidth={4} depthTest={false} renderOrder={28} raycast={() => null} />
+      <MeasureMarker point={props.moveGuide.corner} color="#ea580c" pixels={18} />
+      <MeasureLine a={props.moveGuide.corner} b={props.moveGuide.point} live />
+    </group>}
     {props.measurePoints?.map((point, index) => <MeasureMarker key={`measure-point-${index}`} point={point} color={index === 0 ? "#f97316" : "#06b6d4"} pixels={12} />)}
     {props.measureMode && props.measurements?.map((m, index) => <MeasureLine key={`measure-${index}`} a={m[0]} b={m[1]} />)}
     {props.measureMode && props.measurePoints?.[0] && props.measureHoverPoints?.[props.measureDepthIndex ?? 0] && <MeasureLine a={props.measurePoints[0]} b={props.measureHoverPoints[props.measureDepthIndex ?? 0]!} live />}

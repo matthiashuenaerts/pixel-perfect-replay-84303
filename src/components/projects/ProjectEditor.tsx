@@ -31,6 +31,9 @@ import {
   ScanLine,
   FileText,
   Keyboard,
+  Magnet,
+  Move,
+  Wand2,
 } from "lucide-react";
 import Decimal from "decimal.js";
 import { toast } from "sonner";
@@ -58,6 +61,8 @@ import { CabinetElevation } from "@/components/app/CabinetElevation";
 import { WallElevation } from "./WallElevation";
 import { FinishModels } from "./FinishModels";
 import { PaperSpace } from "./PaperSpace";
+import { AutoWallsDialog, LayoutImport } from "./LayoutTools";
+import { layoutSources, moveLayout } from "@/lib/planner/layout";
 import { CabinetConfigurator } from "./CabinetConfigurator";
 import { PRESETS, PRESET_GROUPS, NL_MOUNT, presetConfig, cabinetName, dutchName, countComponents } from "@/lib/planner/cabinet";
 import { isCabinet } from "@/lib/planner/cabinet-item";
@@ -128,6 +133,8 @@ export function ProjectEditor({ project }: { project: Project }) {
     [historyOpen, setHistoryOpen] = useState(false),
     [detailsOpen, setDetailsOpen] = useState(false),
     [keysOpen, setKeysOpen] = useState(false),
+    [layoutOpen, setLayoutOpen] = useState(false),
+    [autoWallsOpen, setAutoWallsOpen] = useState(false),
     [layout, setLayout] = useState("I");
   const [undo, setUndo] = useState<Scene[]>([]),
     [redo, setRedo] = useState<Scene[]>([]);
@@ -344,6 +351,9 @@ export function ProjectEditor({ project }: { project: Project }) {
       else if (e.key.toLowerCase() === "w") {
         setView("plan");
         setTool("wall");
+      } else if (e.key.toLowerCase() === "a") {
+        setView("plan");
+        setTool("attach");
       } else if (e.key === "?") setKeysOpen(true);
     };
     window.addEventListener("keydown", key);
@@ -773,6 +783,23 @@ export function ProjectEditor({ project }: { project: Project }) {
                   onChange={(e) => updateRoom({ notes: e.target.value })}
                 />
               </Field>
+              <h3 className="text-sm font-medium">{tr("Layout (DXF)")}</h3>
+              <p className="text-xs text-muted-foreground">{tr("Lay a drawing under the room to draw walls on and to attach cabinets to.")}</p>
+              {manage && <div className="grid grid-cols-2 gap-1">
+                <Button size="sm" variant="outline" className="px-1 text-xs" onClick={() => setLayoutOpen(true)}><Upload />{tr("Import DXF")}</Button>
+                <Button size="sm" variant="outline" className="px-1 text-xs" disabled={!room.references.length} onClick={() => setAutoWallsOpen(true)}><Wand2 />{tr("Automatic walls")}</Button>
+                <Button size="sm" variant={tool === "wall" ? "secondary" : "outline"} className="px-1 text-xs" onClick={() => { setView("plan"); setTool("wall"); }}><Ruler />{tr("Draw walls on it")}</Button>
+                <Button size="sm" variant={tool === "layout" ? "secondary" : "outline"} className="px-1 text-xs" disabled={!room.references.length} onClick={() => { setView("plan"); setTool("layout"); }}><Move />{tr("Move layout")}</Button>
+                <Button size="sm" variant={tool === "attach" ? "secondary" : "outline"} className="col-span-2 px-1 text-xs" onClick={() => { setView("plan"); setTool("attach"); }}><Magnet />{tr("Attach cabinet to layout")}</Button>
+              </div>}
+              {layoutSources(room.references).map((source) => (
+                <div key={source} className="flex items-center gap-2 text-xs">
+                  <FileText className="size-3.5 shrink-0 text-muted-foreground" />
+                  <span className="min-w-0 flex-1 truncate">{source ? tx(source) : tr("Imported drawing")}</span>
+                  <span className="shrink-0 text-muted-foreground">{room.references.filter((r) => (r.source ?? "") === source).length}</span>
+                  {manage && <Button size="icon" variant="ghost" className="size-6 shrink-0" title={tr("Remove layout")} aria-label={tr("Remove layout")} onClick={() => { if (window.confirm(tr("Remove this layout from the room? Walls and cabinets stay."))) updateRoom({ references: room.references.filter((r) => (r.source ?? "") !== source) }); }}><Trash2 className="size-3.5" /></Button>}
+                </div>
+              ))}
               <h3 className="text-sm font-medium">{tr("Openings & technical points")}</h3>
               <div className="grid grid-cols-2 gap-1">
                 {FEATURE_KINDS.map((k) => (
@@ -855,6 +882,8 @@ export function ProjectEditor({ project }: { project: Project }) {
               disabled={!manage}
               onClick={() => setTool("wall")}
             />
+            <Icon label={tr("Attach cabinet (A)")} icon={Magnet} active={tool === "attach"} disabled={!manage} onClick={() => { setView("plan"); setTool("attach"); }} />
+            <Icon label={tr("Move layout")} icon={Move} active={tool === "layout"} disabled={!manage || !room?.references.length} onClick={() => { setView("plan"); setTool("layout"); }} />
             <Label className="ml-2 flex items-center gap-1.5 text-xs">
               <Checkbox checked={grid} onCheckedChange={(v) => setGrid(v === true)} />{tr("Grid")}</Label>
             <Label className="ml-2 flex items-center gap-1.5 text-xs"><Checkbox checked={snap} onCheckedChange={(v) => setSnap(v === true)} />{tr("Smart snap")}</Label>
@@ -920,6 +949,8 @@ export function ProjectEditor({ project }: { project: Project }) {
                 onFeature={addFeature}
                 onMove={move}
                 onDrop={addLibrary}
+                onPlace={(next) => { commit({ ...scene, items: syncItemAttachments(scene.items, scene.items.map((i) => (i.id === next.id ? next : i))) }); setSelected([next.id]); }}
+                onLayoutMove={(dx, dy) => updateRoom({ references: moveLayout(room.references, dx, dy) })}
               />
             </Suspense>
           ) : view === "drawing" ? (
@@ -1460,6 +1491,7 @@ export function ProjectEditor({ project }: { project: Project }) {
           </RibbonGroup>
         )}
         {tab === "room" && <RibbonGroup label={tr("Draw")}>{tx(planTools)}</RibbonGroup>}
+        {tab !== "room" && view === "plan" && manage && <RibbonGroup label={tr("Place")}><Icon label={tr("Attach cabinet (A)")} icon={Magnet} active={tool === "attach"} onClick={() => setTool(tool === "attach" ? "select" : "attach")} /></RibbonGroup>}
         {tab === "library" && manage && (
           <RibbonGroup label={tr("Layout")}>
             <Select value={layout} onValueChange={setLayout}>
@@ -1564,6 +1596,15 @@ export function ProjectEditor({ project }: { project: Project }) {
           </div>
         </DialogContent>
       </Dialog>
+      {room && <LayoutImport room={room} open={layoutOpen} onOpenChange={setLayoutOpen} onAdd={(references, file, walls) => {
+        updateRoom({ references: [...room.references.filter((r) => (r.source ?? "") !== file.name), ...references] });
+        setLayers((old) => ({ ...old, references: true })); setView("plan"); void upload(file);
+        if (walls) setAutoWallsOpen(true);
+      }} />}
+      {room && <AutoWallsDialog room={room} open={autoWallsOpen} onOpenChange={setAutoWallsOpen} onApply={(walls, replace) => {
+        updateRoom({ walls: replace ? walls : [...room.walls, ...walls], ...(replace ? { features: room.features } : {}) });
+        setView("plan"); toast.success(tr`${walls.length} walls placed`);
+      }} />}
       <Dialog open={keysOpen} onOpenChange={setKeysOpen}>
         <DialogContent>
           <DialogHeader>
@@ -1596,6 +1637,7 @@ const SHORTCUTS: [string, string][] = [
   ["Ctrl+Z / Ctrl+Shift+Z", "Undo and redo"],
   ["Ctrl+S", "Save now"],
   ["W", "Draw walls in the plan"],
+  ["A", "Attach a cabinet to the layout, a wall or a cabinet"],
   ["V or Esc", "Back to the select tool"],
   ["G / S", "Grid and snapping on or off"],
   ["?", "Show this list"],
