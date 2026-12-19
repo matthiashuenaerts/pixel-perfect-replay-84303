@@ -3,10 +3,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { cabinetName } from "@/lib/planner/cabinet";
 import { Stage, Layer, Line, Rect, Text, Group, Circle, Arc } from "react-konva";
 import type Konva from "konva";
-import { ArrowLeftRight, Maximize, Minus, Plus, RotateCw } from "lucide-react";
+import { ArrowLeftRight, Crosshair, Maximize, Minus, Plus, RotateCw } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { bounds, distance, hangItem, isSkew, snapPoint, snapPlacement } from "@/lib/planner/geometry";
-import { alongSegment, referenceSegments, resolveSnap, segmentAngle, snapSegments, type Segment, type Snap } from "@/lib/planner/layout";
+import { alongSegment, hangLayout, referenceSegments, resolveSnap, segmentAngle, snapSegments, type Segment, type Snap } from "@/lib/planner/layout";
+import { addLines, applyErase, applyFillet, applyOffset, arc3, circlePoints, offsetPolyline, ortho, parseEntry, pickLine, rectPoints, type LinePick } from "@/lib/planner/draft";
 import type { Room, Placed, Point, Feature, Tool, PlanLayers } from "@/lib/planner/model";
 type Props = {
   room: Room;
@@ -27,9 +29,17 @@ type Props = {
   onJunction: (origin: Point, target: Point) => void;
   /** A cabinet dropped by the attach tool. */
   onPlace: (item: Placed) => void;
-  /** The layout moved by the two-point move tool. */
-  onLayoutMove: (dx: number, dy: number) => void;
+  /** A layout aligned by the align tool: turned around `pivot`, then shifted. */
+  onLayoutMove: (source: string, pivot: Point, degrees: number, dx: number, dy: number) => void;
+  /** Walls and layout lines changed by the drawing tools. */
+  onRoom: (patch: Pick<Room, "walls" | "references">) => void;
 };
+type Lay = { step: "grab" } | { step: "target"; source: string; grab: Point; angle: number | null; turn: number };
+type DrawTool = "line" | "rect" | "circle" | "arc" | "fillet" | "offset" | "erase";
+const DRAW_TOOLS: [DrawTool, string, string][] = [["line", "Line", "L"], ["rect", "Rectangle", "R"], ["circle", "Circle", "C"], ["arc", "Arc", "A"], ["fillet", "Fillet", "F"], ["offset", "Offset", "O"], ["erase", "Erase", "E"]];
+const WCS = { x: "#dc2626", y: "#16a34a" } as const;
+/** The WCS axes can be caught like any other line, so a layout or cabinet can be put on the origin. */
+const WCS_SEGS: Segment[] = [{ a: { x: 0, y: 0 }, b: { x: 1000, y: 0 }, source: "wall" }, { a: { x: 0, y: 0 }, b: { x: 0, y: -1000 }, source: "wall" }];
 type Attach = { step: "item" } | { step: "grab"; id: string } | { step: "target"; id: string; local: [number, number]; turn: number };
 const SNAP_COLOR = { end: "#16a34a", mid: "#2563eb", line: "#ea580c", free: "#64748b" } as const;
 /** Corners, side middles and centre of a cabinet, in its own millimetres. */
@@ -55,6 +65,7 @@ export default function PlanCanvas(props: Props) {
     onJunction,
     onPlace,
     onLayoutMove,
+    onRoom,
   } = props;
   const container = useRef<HTMLDivElement>(null),
     stage = useRef<Konva.Stage>(null);
@@ -65,12 +76,19 @@ export default function PlanCanvas(props: Props) {
   const pinch = useRef<{ distance: number; center: Point } | null>(null);
   const [guide, setGuide] = useState<Point | null>(null);
   const [snapAt, setSnapAt] = useState<Snap | null>(null), [hover, setHover] = useState<Point | null>(null);
-  const [att, setAtt] = useState<Attach>({ step: "item" }), [layFrom, setLayFrom] = useState<Point | null>(null);
+  const [att, setAtt] = useState<Attach>({ step: "item" }), [lay, setLay] = useState<Lay>({ step: "grab" });
+  const [dt, setDt] = useState<DrawTool>("line"), [drawAs, setDrawAs] = useState<"wall" | "layout">("wall"), [pts, setPts] = useState<Point[]>([]), [chain, setChain] = useState<Point | null>(null);
+  const [typed, setTyped] = useState(""), [orthoOn, setOrthoOn] = useState(false), [radius, setRadius] = useState("50"), [offsetBy, setOffsetBy] = useState("100"), [thick, setThick] = useState("100");
+  const [picked, setPicked] = useState<{ pick: LinePick; near: Point } | null>(null), [at, setAt] = useState<Point | null>(null), [wcs, setWcs] = useState(true);
   const [ask, setAsk] = useState<{ segment: Segment; corner: Point; value: string; screen: Point } | null>(null);
   const [free, setFree] = useState(false);
   const attId = att.step === "item" ? undefined : att.id;
   /** Everything a point can catch on; the cabinet being attached is left out. */
-  const segs = useMemo(() => snapSegments(room, items, attId), [room, items, attId]);
+  const segs = useMemo(() => [...snapSegments(room, items, attId), ...WCS_SEGS], [room, items, attId]);
+  const laySegs = useMemo(() => referenceSegments(room.references), [room.references]);
+  const laySource = lay.step === "target" ? lay.source : null;
+  /** While a layout hangs on the pointer its own lines are no target. */
+  const targets = useMemo(() => (laySource === null ? segs : segs.filter((g) => !(g.source === "layout" && g.layout === laySource))), [segs, laySource]);
   const drawSegs = useMemo<Segment[]>(() => [...referenceSegments(room.references), ...room.walls.map((w) => ({ a: w.a, b: w.b, source: "wall" as const }))], [room.references, room.walls]);
   const [wallLength, setWallLength] = useState("3000");
   const [wallAngle, setWallAngle] = useState("0");
@@ -150,16 +168,23 @@ export default function PlanCanvas(props: Props) {
     setStart(null);
   }, [room.id, size.width, size.height]);
   useEffect(() => {
-    setStart(null); setSnapAt(null); setAsk(null); setLayFrom(null); setHover(null);
+    setStart(null); setSnapAt(null); setAsk(null); setLay({ step: "grab" }); setHover(null); setPts([]); setChain(null); setTyped(""); setPicked(null);
     const one = selected.length === 1 ? items.find((i) => i.id === selected[0] && i.roomId === room.id && !i.locked) : undefined;
     setAtt(tool === "attach" && one ? { step: "grab", id: one.id } : { step: "item" });
   }, [tool]);
   useEffect(() => {
-    if (tool !== "attach") return;
+    if (tool !== "attach" && tool !== "layout" && tool !== "draw") return;
     const key = (e: KeyboardEvent) => {
       const t = e.target;
       if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement) return;
-      if (e.code === "Space") { e.preventDefault(); if (!e.repeat) setAtt((a) => (a.step === "target" ? { ...a, turn: (a.turn + (e.shiftKey ? 270 : 90)) % 360 } : a)); }
+      if (tool === "draw") { drawKey.current(e); return; }
+      if (e.code === "Space") {
+        e.preventDefault();
+        if (e.repeat) return;
+        const by = e.shiftKey ? 270 : 90;
+        if (tool === "attach") setAtt((a) => (a.step === "target" ? { ...a, turn: (a.turn + by) % 360 } : a));
+        else setLay((l) => (l.step === "target" ? { ...l, turn: (l.turn + by) % 360 } : l));
+      }
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
@@ -173,7 +198,76 @@ export default function PlanCanvas(props: Props) {
   }
   const hang = (item: Placed, a: { local: [number, number]; turn: number }, s: Snap) =>
     hangItem(item, [a.local[0], 0, a.local[1]], { x: s.point.x, y: s.point.y, z: item.z }, (s.kind !== "free" && isSkew(s.angle) ? s.angle : item.rotation) + a.turn);
+  /** The point a drawing click lands on: line ends and middles first, then straight (ortho), then lines and the grid. */
+  function drawPoint(raw: Point, shift: boolean): { point: Point; snap: Snap | null } {
+    const last = pts[pts.length - 1];
+    const s: Snap = snap ? resolveSnap(raw, segs, tolerance, tolerance * 0.7) : { kind: "free", point: raw };
+    if (s.kind === "end" || s.kind === "mid") return { point: s.point, snap: s };
+    if (last && orthoOn !== shift) { const o = ortho(last, raw); return { point: { x: Math.round(o.x), y: Math.round(o.y) }, snap: null }; }
+    if (s.kind === "line") return { point: s.point, snap: s };
+    return { point: snap ? snapPoint(raw, room.walls, last, tolerance) : { x: Math.round(raw.x), y: Math.round(raw.y) }, snap: null };
+  }
+  const drawCommit = (lines: Point[][]) => onRoom(addLines(room, lines, drawAs, Math.max(10, Number(thick) || 100)));
+  const drawStop = () => { setPts([]); setChain(null); setTyped(""); setPicked(null); };
+  function drawAdd(point: Point) {
+    setTyped("");
+    const a = pts[0];
+    if (dt === "line") {
+      if (!a) { setPts([point]); setChain(point); }
+      else if (distance(a, point) > 1) { drawCommit([[a, point]]); if (chain && distance(chain, point) < 1) drawStop(); else setPts([point]); }
+    } else if (dt === "rect") {
+      if (!a) setPts([point]);
+      else { if (Math.abs(a.x - point.x) > 1 && Math.abs(a.y - point.y) > 1) drawCommit([rectPoints(a, point)]); setPts([]); }
+    } else if (dt === "circle") {
+      if (!a) setPts([point]);
+      else { if (distance(a, point) > 1) drawCommit([circlePoints(a, distance(a, point))]); setPts([]); }
+    } else if (dt === "arc") {
+      const via = pts[1];
+      if (!a || !via) setPts([...pts, point]);
+      else { drawCommit([arc3(a, via, point)]); setPts([]); }
+    }
+  }
+  function drawPick(p: Point) {
+    const hit = pickLine(room, p, tolerance);
+    if (dt === "erase") { if (hit) onRoom(applyErase(room, hit)); return; }
+    if (!picked) { if (hit) setPicked({ pick: hit, near: p }); return; }
+    if (dt === "fillet") {
+      if (!hit) return;
+      const next = applyFillet(room, picked.pick, picked.near, hit, p, Math.max(0, Number(radius) || 0));
+      if (next) onRoom(next); else toast.error(tr("These two lines cannot be joined with this radius"));
+    } else {
+      const next = applyOffset(room, picked.pick, Number(offsetBy) || 0, p);
+      if (next) onRoom(next); else toast.error(tr("Fill in an offset distance above 0"));
+    }
+    setPicked(null);
+  }
+  const shapeTool = dt === "line" || dt === "rect" || dt === "circle" || dt === "arc";
+  const drawKey = useRef<(e: KeyboardEvent) => void>(() => {});
+  drawKey.current = (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || readonly) return;
+    const k = e.key;
+    if (/^[0-9.,@<-]$/.test(k)) { e.preventDefault(); setTyped((v) => (v + k).slice(0, 24)); return; }
+    if (k === "Backspace") { e.preventDefault(); setTyped((v) => v.slice(0, -1)); return; }
+    if (k === "Enter") {
+      e.preventDefault();
+      if (!typed) { drawStop(); return; }
+      const p = shapeTool ? parseEntry(typed, pts[pts.length - 1] ?? null, cursor) : null;
+      if (p) drawAdd(p); else if (shapeTool) toast.error(tr("This entry is not understood. Use a length, length<angle, @dx,dy or x,y."));
+      setTyped("");
+      return;
+    }
+    if (k === "F8") { e.preventDefault(); setOrthoOn((v) => !v); return; }
+    const low = k.toLowerCase();
+    if (low === "c" && dt === "line" && chain && pts[0] && distance(chain, pts[0]) > 1) { drawAdd(chain); return; }
+    const next = DRAW_TOOLS.find((d) => d[2].toLowerCase() === low);
+    if (next) { setDt(next[0]); drawStop(); }
+  };
   function place(s: Snap) {
+    if (tool === "layout") {
+      if (lay.step === "target") { const h = hangLayout(lay.grab, lay.angle, s, lay.turn); onLayoutMove(lay.source, h.pivot, h.degrees, h.dx, h.dy); }
+      setAsk(null); setLay({ step: "grab" });
+      return;
+    }
     const item = items.find((i) => i.id === attId);
     if (item && att.step === "target") onPlace(hang(item, att, s));
     setAsk(null); setAtt({ step: "item" });
@@ -191,9 +285,14 @@ export default function PlanCanvas(props: Props) {
     if (tool === "attach" || tool === "layout") {
       if (readonly || ask) return;
       if (tool === "layout") {
-        const s = resolveSnap(p, segs, tolerance, tolerance);
-        if (!layFrom) setLayFrom(s.point);
-        else { onLayoutMove(Math.round(s.point.x - layFrom.x), Math.round(s.point.y - layFrom.y)); setLayFrom(null); }
+        if (lay.step === "grab") {
+          const g = resolveSnap(p, laySegs, tolerance, Infinity);
+          if (g.kind !== "free") { setLay({ step: "target", source: g.segment.layout ?? "", grab: g.point, angle: g.angle, turn: 0 }); setHover(p); }
+          return;
+        }
+        const s = resolveSnap(p, targets, tolerance, free ? 0 : Infinity);
+        if (s.kind === "line") setAsk({ segment: s.segment, corner: s.corner, value: String(Math.round(s.measure)), screen: stage.current?.getPointerPosition() ?? { x: 80, y: 80 } });
+        else place(s);
         return;
       }
       const item = items.find((i) => i.id === attId);
@@ -207,6 +306,11 @@ export default function PlanCanvas(props: Props) {
       // Not on a corner or middle: the nearest line takes the cabinet at a typed distance from its closest corner.
       if (s.kind === "line") setAsk({ segment: s.segment, corner: s.corner, value: String(Math.round(s.measure)), screen: stage.current?.getPointerPosition() ?? { x: 80, y: 80 } });
       else place(s);
+      return;
+    }
+    if (tool === "draw") {
+      if (readonly) return;
+      if (shapeTool) drawAdd(drawPoint(p, "shiftKey" in e.evt && e.evt.shiftKey).point); else drawPick(p);
       return;
     }
     if (tool === "wall" && !readonly) {
@@ -228,11 +332,25 @@ export default function PlanCanvas(props: Props) {
   const px = (n: number) => n / view.scale;
   const attItem = attId ? items.find((i) => i.id === attId) : undefined;
   const askValue = ask ? Math.max(0, Number(ask.value) || 0) : 0;
-  const attSnap: Snap | null = tool !== "attach" || att.step !== "target" ? null
+  const holding = (tool === "attach" && att.step === "target") || (tool === "layout" && lay.step === "target");
+  const attSnap: Snap | null = !holding ? null
     : ask ? { kind: "line", point: alongSegment(ask.segment, ask.corner, askValue), segment: ask.segment, angle: segmentAngle(ask.segment), corner: ask.corner, measure: askValue, length: distance(ask.segment.a, ask.segment.b) }
-    : hover ? resolveSnap(hover, segs, tolerance, free ? 0 : Infinity) : null;
+    : hover ? resolveSnap(hover, targets, tolerance, free ? 0 : Infinity) : null;
+  const layHang = tool === "layout" && lay.step === "target" && attSnap ? hangLayout(lay.grab, lay.angle, attSnap, lay.turn) : null;
+  const layGrab = tool === "layout" && lay.step === "grab" && hover ? resolveSnap(hover, laySegs, tolerance, Infinity) : null;
+  const hoverPick = tool === "draw" && !shapeTool && at && !(dt === "offset" && picked) ? pickLine(room, at, tolerance) : null;
+  const firstPt = pts[0], viaPt = pts[1];
+  const drawing: Point[] = tool !== "draw" || !cursor || !firstPt ? [] : dt === "line" ? [firstPt, cursor] : dt === "rect" ? rectPoints(firstPt, cursor) : dt === "circle" ? circlePoints(firstPt, distance(firstPt, cursor)) : dt === "arc" ? (viaPt ? arc3(firstPt, viaPt, cursor) : [firstPt, cursor]) : [];
+  const offsetGhost = tool === "draw" && dt === "offset" && picked && at ? (picked.pick.kind === "ref" ? offsetPolyline(room.references[picked.pick.index]?.points ?? [], Number(offsetBy) || 0, at, picked.pick.seg) : offsetPolyline([picked.pick.a, picked.pick.b], Number(offsetBy) || 0, at)) : [];
+  const drawHint = dt === "line" ? (firstPt ? tr("Click the next point, or type a length and press Enter. C closes the shape, Enter or right-click stops.") : tr("Click the first point."))
+    : dt === "rect" ? (firstPt ? tr("Click the opposite corner, or type @width,height.") : tr("Click the first corner."))
+    : dt === "circle" ? (firstPt ? tr("Click a point on the circle, or type the radius.") : tr("Click the centre."))
+    : dt === "arc" ? (!firstPt ? tr("Click the start of the arc.") : !viaPt ? tr("Click a point the arc passes through.") : tr("Click the end of the arc."))
+    : dt === "fillet" ? (picked ? tr("Click the second line, on the part you want to keep.") : tr("Click the first line, on the part you want to keep. Radius 0 makes a sharp corner."))
+    : dt === "offset" ? (picked ? tr("Click on the side where the copy must come.") : tr("Click the line or wall to copy at a distance."))
+    : tr("Click a line or wall to remove it.");
   const ghost = attItem && att.step === "target" && attSnap ? hang(attItem, att, attSnap) : null;
-  const shown = tool === "attach" ? attSnap : snapAt;
+  const shown = holding ? attSnap : layGrab ?? (tool === "attach" ? null : snapAt);
   const nearGrab = attItem && att.step === "grab" && hover ? grabPoints(attItem).sort((a, c) => distance(hover, grabWorld(attItem, a)) - distance(hover, grabWorld(attItem, c)))[0] : undefined;
   const snapText = (s: Snap) => s.kind === "end" ? tr("Corner / line end") : s.kind === "mid" ? tr("Middle of the line") : s.kind === "line" ? tr`On the line · ${Math.round(s.measure)} mm from the marked corner` : tr("Free");
   const gx = Math.floor(-view.x / view.scale / 500) * 500,
@@ -292,14 +410,16 @@ export default function PlanCanvas(props: Props) {
         }}
         onClick={click}
         onTap={click}
-        onDblClick={() => setStart(null)}
-        onDblTap={() => setStart(null)}
-        onMouseMove={() => {
+        onDblClick={() => { setStart(null); if (tool === "draw") drawStop(); }}
+        onDblTap={() => { setStart(null); if (tool === "draw") drawStop(); }}
+        onContextMenu={(e) => { if (tool === "draw") { e.evt.preventDefault(); drawStop(); } }}
+        onMouseMove={(e) => {
           const p = position();
           if (!p) return;
+          setAt(p);
           if (tool === "wall") { const r = wallSnap(p); setCursor(r.point); setSnapAt(r.snap); }
-          else if (tool === "layout") { const s = resolveSnap(p, segs, tolerance, tolerance); setCursor(s.point); setSnapAt(s.kind === "free" ? null : s); }
-          else if (tool === "attach") { if (!ask) setHover(p); }
+          else if (tool === "draw") { if (shapeTool) { const r = drawPoint(p, e.evt.shiftKey); setCursor(r.point); setSnapAt(r.snap); } else { setCursor(null); setSnapAt(null); } }
+          else if (tool === "attach" || tool === "layout") { if (!ask) setHover(p); }
           else setCursor(snap ? snapPoint(p, room.walls, start ?? undefined, tolerance) : p);
         }}
         onTouchMove={(e) => {
@@ -353,7 +473,7 @@ export default function PlanCanvas(props: Props) {
                   <Line
                     points={r.points.flatMap((p) => [p.x, p.y])}
                     stroke={colors.accent}
-                    opacity={0.75}
+                    opacity={layHang && (r.source ?? "") === laySource ? 0.2 : 0.75}
                     strokeWidth={1.2 / view.scale}
                   />
                 )}
@@ -572,13 +692,35 @@ export default function PlanCanvas(props: Props) {
               <Line points={[shown.corner.x, shown.corner.y, shown.point.x, shown.point.y]} stroke={colors.background} strokeWidth={px(3)} dash={[px(7), px(5)]} />
               <Line points={[shown.point.x - px(7), shown.point.y - px(7), shown.point.x + px(7), shown.point.y + px(7)]} stroke={SNAP_COLOR.line} strokeWidth={px(2.5)} />
               <Line points={[shown.point.x - px(7), shown.point.y + px(7), shown.point.x + px(7), shown.point.y - px(7)]} stroke={SNAP_COLOR.line} strokeWidth={px(2.5)} />
-              {tool === "attach" && hover && !ask && <Line points={[hover.x, hover.y, shown.point.x, shown.point.y]} stroke={SNAP_COLOR.line} strokeWidth={px(1)} dash={[px(3), px(3)]} />}
+              {holding && hover && !ask && <Line points={[hover.x, hover.y, shown.point.x, shown.point.y]} stroke={SNAP_COLOR.line} strokeWidth={px(1)} dash={[px(3), px(3)]} />}
               <Text x={(shown.corner.x + shown.point.x) / 2 - px(40)} y={(shown.corner.y + shown.point.y) / 2 + px(8)} width={px(80)} align="center" text={`${Math.round(shown.measure)} mm`} fontStyle="bold" fontSize={px(13)} fill={SNAP_COLOR.line} />
             </>}
             {shown.kind === "end" && <Rect x={shown.point.x - px(8)} y={shown.point.y - px(8)} width={px(16)} height={px(16)} stroke={SNAP_COLOR.end} strokeWidth={px(2.5)} fill={colors.background} />}
             {shown.kind === "mid" && <Line points={[shown.point.x, shown.point.y - px(10), shown.point.x + px(9), shown.point.y + px(7), shown.point.x - px(9), shown.point.y + px(7)]} closed stroke={SNAP_COLOR.mid} strokeWidth={px(2.5)} fill={colors.background} />}
           </Group>}
-          {tool === "layout" && layFrom && cursor && <Line points={[layFrom.x, layFrom.y, cursor.x, cursor.y]} stroke={colors.accent} strokeWidth={px(2)} dash={[px(8), px(4)]} listening={false} />}
+          {layHang && lay.step === "target" && <Group x={lay.grab.x + layHang.dx} y={lay.grab.y + layHang.dy} offsetX={lay.grab.x} offsetY={lay.grab.y} rotation={layHang.degrees} listening={false}>
+            {room.references.map((r, i) => ((r.source ?? "") === lay.source && r.text === undefined ? <Line key={i} points={r.points.flatMap((q) => [q.x, q.y])} stroke={SNAP_COLOR.line} strokeWidth={px(1.4)} /> : null))}
+            <Circle x={lay.grab.x} y={lay.grab.y} radius={px(5)} fill={SNAP_COLOR.line} />
+          </Group>}
+          {wcs && <Group listening={false}>
+            {layers.references && room.layouts.map((l) => <Group key={l.source} x={l.x} y={l.y} rotation={l.rotation}>
+              <Line points={[-px(9), 0, px(22), 0]} stroke={WCS.x} strokeWidth={px(1.5)} /><Line points={[0, px(9), 0, -px(22)]} stroke={WCS.y} strokeWidth={px(1.5)} />
+              <Text x={px(6)} y={px(5)} text={l.source} fontSize={px(10)} fill={colors.hint} />
+            </Group>)}
+            <Line points={[0, 0, px(64), 0]} stroke={WCS.x} strokeWidth={px(2.5)} /><Line points={[px(64), 0, px(54), -px(5), px(54), px(5)]} closed fill={WCS.x} />
+            <Line points={[0, 0, 0, -px(64)]} stroke={WCS.y} strokeWidth={px(2.5)} /><Line points={[0, -px(64), -px(5), -px(54), px(5), -px(54)]} closed fill={WCS.y} />
+            <Rect x={-px(5)} y={-px(5)} width={px(10)} height={px(10)} fill={colors.background} stroke={colors.foreground} strokeWidth={px(1.5)} />
+            <Text x={px(68)} y={-px(6)} text="X" fontStyle="bold" fontSize={px(12)} fill={WCS.x} /><Text x={-px(4)} y={-px(82)} text="Y" fontStyle="bold" fontSize={px(12)} fill={WCS.y} />
+          </Group>}
+          {tool === "draw" && <Group listening={false}>
+            {drawing.length > 1 && <Line points={drawing.flatMap((q) => [q.x, q.y])} stroke={colors.accent} strokeWidth={px(2)} dash={[px(8), px(4)]} />}
+            {pts.map((q, i) => <Circle key={i} x={q.x} y={q.y} radius={px(4)} fill={colors.accent} />)}
+            {cursor && shapeTool && <Circle x={cursor.x} y={cursor.y} radius={px(6)} fill={colors.background} stroke={colors.accent} strokeWidth={px(2)} />}
+            {cursor && firstPt && shapeTool && <Text x={cursor.x + px(14)} y={cursor.y + px(6)} text={typed ? `${typed}_` : `${Math.round(distance(pts[pts.length - 1] ?? firstPt, cursor))} mm`} fontStyle="bold" fontSize={px(12)} fill={colors.accent} />}
+            {hoverPick && <Line points={[hoverPick.a.x, hoverPick.a.y, hoverPick.b.x, hoverPick.b.y]} stroke={dt === "erase" ? colors.danger : SNAP_COLOR.line} strokeWidth={px(4)} opacity={0.8} />}
+            {picked && <Line points={[picked.pick.a.x, picked.pick.a.y, picked.pick.b.x, picked.pick.b.y]} stroke={SNAP_COLOR.end} strokeWidth={px(4)} />}
+            {offsetGhost.length > 1 && <Line points={offsetGhost.flatMap((q) => [q.x, q.y])} stroke={colors.accent} strokeWidth={px(2)} dash={[px(8), px(4)]} />}
+          </Group>}
           {guide && <>
             <Line points={[guide.x, gy, guide.x, gy + size.height / view.scale]} stroke={colors.accent} strokeWidth={1 / view.scale} dash={[5 / view.scale, 5 / view.scale]} listening={false} />
             <Line points={[gx, guide.y, gx + size.width / view.scale, guide.y]} stroke={colors.accent} strokeWidth={1 / view.scale} dash={[5 / view.scale, 5 / view.scale]} listening={false} />
@@ -623,10 +765,28 @@ export default function PlanCanvas(props: Props) {
         </>}
         {att.step !== "item" && <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => { setAsk(null); setAtt(att.step === "target" ? { step: "grab", id: att.id } : { step: "item" }); }}>{tr("Back")}</Button>}
       </div>}
-      {tool === "layout" && <div className="absolute left-3 top-3 w-[min(320px,calc(100%-24px))] space-y-1 rounded-md border border-border bg-background/95 p-3 text-xs shadow-lg" aria-live="polite">
-        <p className="font-semibold">{tr("Move layout")}</p>
-        <p className="text-muted-foreground">{layFrom ? tr("2 · Click where that point must land (a wall corner, for example).") : tr("1 · Click a point of the layout to hold it by.")}</p>
-        {snapAt && <p className="font-medium" style={{ color: SNAP_COLOR[snapAt.kind] }}>{snapText(snapAt)}</p>}
+      {tool === "layout" && <div className="absolute left-3 top-3 w-[min(340px,calc(100%-24px))] space-y-2 rounded-md border border-border bg-background/95 p-3 text-xs shadow-lg" aria-live="polite">
+        <p className="font-semibold">{tr("Align layout")}</p>
+        {lay.step === "grab" && <p className="text-muted-foreground">{tr("1 · Click the point of the layout to hold it by: a line end, a middle or a point on a line.")}</p>}
+        {lay.step === "target" && <>
+          <p className="text-muted-foreground">{tr("2 · The layout hangs on your pointer. Click a corner, a middle or a line of a wall, a cabinet, another layout or the WCS origin. On a slanted line the layout lines up with it.")}</p>
+          <div className="flex items-center gap-2"><Button size="sm" variant="outline" className="h-7 gap-1 px-2 text-xs" onClick={() => setLay((l) => (l.step === "target" ? { ...l, turn: (l.turn + 90) % 360 } : l))}><RotateCw className="size-3" />90°</Button><Button size="sm" variant={free ? "secondary" : "outline"} className="h-7 px-2 text-xs" aria-pressed={free} onClick={() => setFree((v) => !v)}>{tr("Place freely (no line)")}</Button><Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => { setAsk(null); setLay({ step: "grab" }); }}>{tr("Back")}</Button></div>
+          <p className="text-muted-foreground">{tr("Space turns the layout · Esc stops")}</p>
+        </>}
+        {shown && <p className="flex items-center gap-2 font-medium" style={{ color: SNAP_COLOR[shown.kind] }}><span className="inline-block size-2.5 rounded-full" style={{ background: SNAP_COLOR[shown.kind] }} />{snapText(shown)}</p>}
+      </div>}
+      {tool === "draw" && <div className="absolute left-3 top-3 w-[min(400px,calc(100%-24px))] space-y-2 rounded-md border border-border bg-background/95 p-3 text-xs shadow-lg">
+        <div className="flex flex-wrap gap-1" role="toolbar" aria-label={tr("Drawing tools")}>{DRAW_TOOLS.map(([k, label, key]) => <Button key={k} size="sm" variant={dt === k ? "secondary" : "outline"} className="h-7 px-2 text-xs" aria-pressed={dt === k} title={`${tx(label)} (${key})`} onClick={() => { setDt(k); drawStop(); }}>{tx(label)}</Button>)}</div>
+        <div className="flex flex-wrap items-center gap-2">
+          {shapeTool && <div className="flex overflow-hidden rounded-md border border-input" role="group" aria-label={tr("Draw as")}><button type="button" className={`px-2 py-1 ${drawAs === "wall" ? "bg-secondary font-medium" : "bg-background"}`} aria-pressed={drawAs === "wall"} onClick={() => setDrawAs("wall")}>{tr("Walls")}</button><button type="button" className={`px-2 py-1 ${drawAs === "layout" ? "bg-secondary font-medium" : "bg-background"}`} aria-pressed={drawAs === "layout"} onClick={() => setDrawAs("layout")}>{tr("Layout lines")}</button></div>}
+          {shapeTool && drawAs === "wall" && <label className="flex items-center gap-1">{tr("Thickness")}<input type="number" min="10" value={thick} onChange={(e) => setThick(e.target.value)} className="w-16 rounded border border-input bg-background p-1" /></label>}
+          {dt === "fillet" && <label className="flex items-center gap-1">{tr("Radius (mm)")}<input type="number" min="0" value={radius} onChange={(e) => setRadius(e.target.value)} className="w-20 rounded border border-input bg-background p-1" /></label>}
+          {dt === "offset" && <label className="flex items-center gap-1">{tr("Distance (mm)")}<input type="number" min="1" value={offsetBy} onChange={(e) => setOffsetBy(e.target.value)} className="w-20 rounded border border-input bg-background p-1" /></label>}
+          {shapeTool && <Button size="sm" variant={orthoOn ? "secondary" : "outline"} className="h-7 px-2 text-xs" aria-pressed={orthoOn} title={tr("Straight lines only (F8, or hold Shift)")} onClick={() => setOrthoOn((v) => !v)}>{tr("Ortho")}</Button>}
+          {(pts.length > 0 || picked) && <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={drawStop}>{tr("Stop")}</Button>}
+        </div>
+        <p className="text-muted-foreground" aria-live="polite">{drawHint}</p>
+        {shapeTool && <p className="font-mono text-[11px] text-muted-foreground">{typed ? <span className="text-foreground">{typed}_</span> : tr("Type: 1200 · 1200<45 · @300,-200 · 500,800")}</p>}
       </div>}
       {ask && <form className="absolute z-10 w-60 space-y-2 rounded-md border border-border bg-background p-3 text-xs shadow-xl" style={{ left: Math.max(8, Math.min(size.width - 250, ask.screen.x + 14)), top: Math.max(8, Math.min(size.height - 150, ask.screen.y + 14)) }}
         onSubmit={(e) => { e.preventDefault(); if (attSnap) place(attSnap); }}>
@@ -661,6 +821,15 @@ export default function PlanCanvas(props: Props) {
         <Button variant="ghost" size="icon" title={tr("Fit room")} aria-label={tr("Fit room")} onClick={fit}>
           <Maximize />
         </Button>
+      </div>
+      <div className="absolute bottom-10 left-3 flex items-end gap-2 text-xs">
+        <button type="button" className="rounded-md border border-border bg-background/90 p-1 hover:bg-secondary" title={tr("WCS: click to centre the view on the origin (0,0)")} aria-label={tr("Centre the view on the WCS origin")} onClick={() => { setWcs(true); setView((v) => ({ ...v, x: size.width / 2, y: size.height / 2 })); }}>
+          <svg width="44" height="44" viewBox="0 0 44 44" aria-hidden="true"><path d="M8 36H38M38 36l-6-4v8z" stroke={WCS.x} fill={WCS.x} strokeWidth="2" /><path d="M8 36V6M8 6l-4 6h8z" stroke={WCS.y} fill={WCS.y} strokeWidth="2" /><rect x="4" y="32" width="8" height="8" className="fill-background stroke-foreground" strokeWidth="1.5" /><text x="34" y="28" fontSize="9" fontWeight="700" fill={WCS.x}>X</text><text x="14" y="12" fontSize="9" fontWeight="700" fill={WCS.y}>Y</text></svg>
+        </button>
+        <div className="space-y-1">
+          <Button size="sm" variant={wcs ? "secondary" : "outline"} className="h-6 gap-1 px-2 text-[11px]" aria-pressed={wcs} onClick={() => setWcs((v) => !v)}><Crosshair className="size-3" />{tr("WCS")}</Button>
+          <p className="rounded border border-border bg-background/90 px-2 py-1 font-mono text-[11px]">X {at ? Math.round(at.x) : "–"} · Y {at ? Math.round(-at.y) || 0 : "–"}</p>
+        </div>
       </div>
       <span className="absolute bottom-4 left-4 text-xs text-muted-foreground">
         {Math.round(b.width)} × {Math.round(b.height)} {tr("mm")}</span>

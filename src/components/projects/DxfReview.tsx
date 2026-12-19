@@ -54,6 +54,7 @@ export function DxfReview({
       notes: "",
       features: [],
       references: data.references,
+      layouts: [],
       walls,
     } satisfies Room;
   }, [drawing, scale, layers, height, thickness, gaps, pairs, tolerance]);

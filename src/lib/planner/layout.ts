@@ -1,10 +1,12 @@
 import type { Placed, Point, Room, Wall } from "./model";
-import { distance, fixGaps, footprint } from "./geometry";
+import { distance, fixGaps, footprint, isSkew } from "./geometry";
 import type { DxfDrawing } from "./dxf";
 
 /** A drawn line of a layout: part of an imported drawing in the room. */
 export type Reference = Room["references"][number];
-export type Segment = { a: Point; b: Point; source: "layout" | "wall" | "face" | "cabinet" };
+export type Segment = { a: Point; b: Point; source: "layout" | "wall" | "face" | "cabinet"; /** Name of the layout a layout line belongs to. */ layout?: string };
+/** Where a layout's own origin sits in the room: position, height, turn (degrees) and millimetres per drawing unit. */
+export type LayoutPlace = Room["layouts"][number];
 export type Snap =
   | { kind: "end" | "mid"; point: Point; segment: Segment; angle: number }
   | { kind: "line"; point: Point; segment: Segment; angle: number; corner: Point; measure: number; length: number }
@@ -16,21 +18,70 @@ const dot = (a: Point, b: Point) => a.x * b.x + a.y * b.y;
 const round = (p: Point) => ({ x: Math.round(p.x), y: Math.round(p.y) });
 export const segmentAngle = (s: { a: Point; b: Point }) => (Math.atan2(s.b.y - s.a.y, s.b.x - s.a.x) * 180) / Math.PI;
 
+const turned = (p: Point, pivot: Point, degrees: number): Point => {
+  const r = (degrees * Math.PI) / 180, c = Math.cos(r), n = Math.sin(r), x = p.x - pivot.x, y = p.y - pivot.y;
+  return { x: pivot.x + x * c - y * n, y: pivot.y + x * n + y * c };
+};
+const fine = (p: Point) => ({ x: Math.round(p.x * 100) / 100, y: Math.round(p.y * 100) / 100 });
+/** The room point of a drawing coordinate. The drawing's Y points up, the room's Y points down the screen. */
+export const layoutPoint = (place: LayoutPlace, p: Point): Point => turned({ x: place.x + p.x * place.scale, y: place.y - p.y * place.scale }, place, place.rotation);
+/** Where the origin of a drawing lands: on the room origin (its own X, Y and Z are kept), or with its top-left corner on `origin`. */
+export function dxfPlace(drawing: DxfDrawing, scale: number, layers: string[], source: string, origin?: Point): LayoutPlace {
+  if (!Number.isFinite(scale) || scale <= 0) throw new Error("Confirm a positive import scale");
+  const all = drawing.shapes.filter((s) => layers.includes(s.layer)).flatMap((s) => s.points);
+  if (!origin || !all.length) return { source, x: 0, y: 0, z: 0, rotation: 0, scale };
+  return { source, x: origin.x - Math.min(...all.map((p) => p.x)) * scale, y: origin.y + Math.max(...all.map((p) => p.y)) * scale, z: 0, rotation: 0, scale };
+}
+/** The lines of a drawing at a given place in the room. */
+export function dxfAt(drawing: DxfDrawing, layers: string[], place: LayoutPlace): Reference[] {
+  const exact = place.rotation % 90 === 0;
+  return drawing.shapes.filter((s) => layers.includes(s.layer)).map((s) => {
+    const z = (s.z ?? 0) * place.scale + place.z;
+    return {
+      points: s.points.map((p) => (exact ? round(layoutPoint(place, p)) : fine(layoutPoint(place, p)))),
+      ...(s.text ? { text: s.text } : {}), layer: s.layer, source: place.source, ...(z ? { z: Math.round(z) } : {}),
+    };
+  });
+}
 /** Turn an imported drawing into layout lines in room millimetres. `origin` is where the drawing's top-left corner lands; without it the drawing keeps its own coordinates. */
 export function dxfLayout(drawing: DxfDrawing, scale: number, layers: string[], source: string, origin?: Point): Reference[] {
-  if (!Number.isFinite(scale) || scale <= 0) throw new Error("Confirm a positive import scale");
-  const chosen = drawing.shapes.filter((s) => layers.includes(s.layer));
-  const all = chosen.flatMap((s) => s.points);
-  if (!all.length) return [];
-  const ox = origin ? Math.min(...all.map((p) => p.x)) : 0, oy = origin ? Math.max(...all.map((p) => p.y)) : 0;
-  const dx = origin?.x ?? 0, dy = origin?.y ?? 0;
-  return chosen.map((s) => ({
-    points: s.points.map((p) => ({ x: Math.round((p.x - ox) * scale + dx), y: Math.round((oy - p.y) * scale + dy) })),
-    ...(s.text ? { text: s.text } : {}), layer: s.layer, source,
-  }));
+  return dxfAt(drawing, layers, dxfPlace(drawing, scale, layers, source, origin));
 }
 export function moveLayout(references: Reference[], dx: number, dy: number, source?: string): Reference[] {
-  return references.map((r) => (source !== undefined && r.source !== source ? r : { ...r, points: r.points.map((p) => ({ x: Math.round(p.x + dx), y: Math.round(p.y + dy) })) }));
+  return references.map((r) => (source !== undefined && (r.source ?? "") !== source ? r : { ...r, points: r.points.map((p) => ({ x: Math.round(p.x + dx), y: Math.round(p.y + dy) })) }));
+}
+/** How a layout held by `grab` lands on a snap: it lines up with a slanted target line, then turns by `turn`. */
+export function hangLayout(grab: Point, grabAngle: number | null, snap: Snap, turn = 0): { pivot: Point; degrees: number; dx: number; dy: number } {
+  const lean = snap.kind !== "free" && grabAngle !== null && isSkew(snap.angle - grabAngle) ? snap.angle - grabAngle : 0;
+  return { pivot: grab, degrees: (((lean + turn) % 360) + 360) % 360, dx: snap.point.x - grab.x, dy: snap.point.y - grab.y };
+}
+/** Turn one layout around `pivot` and then shift it; its stored place follows. */
+export function turnLayout(room: Pick<Room, "references" | "layouts">, source: string, pivot: Point, degrees: number, dx: number, dy: number, dz = 0): Pick<Room, "references" | "layouts"> {
+  const go = (p: Point) => { const q = turned(p, pivot, degrees); return degrees % 90 === 0 ? round({ x: q.x + dx, y: q.y + dy }) : fine({ x: q.x + dx, y: q.y + dy }); };
+  const known = room.layouts.some((l) => l.source === source);
+  const layouts = (known ? room.layouts : [...room.layouts, { source, x: 0, y: 0, z: 0, rotation: 0, scale: 1 }]).map((l) => {
+    if (l.source !== source) return l;
+    const q = turned(l, pivot, degrees);
+    return { ...l, x: Math.round((q.x + dx) * 100) / 100, y: Math.round((q.y + dy) * 100) / 100, z: l.z + dz, rotation: (((l.rotation + degrees) % 360) + 360) % 360 };
+  });
+  return {
+    layouts,
+    references: room.references.map((r) => {
+      if ((r.source ?? "") !== source) return r;
+      const z = (r.z ?? 0) + dz, { z: _old, ...rest } = r;
+      return { ...rest, points: r.points.map(go), ...(z ? { z } : {}) };
+    }),
+  };
+}
+/** The stored place of a layout; layouts from before places were kept sit at the room origin. */
+export const layoutPlace = (room: Pick<Room, "layouts">, source: string): LayoutPlace => room.layouts.find((l) => l.source === source) ?? { source, x: 0, y: 0, z: 0, rotation: 0, scale: 1 };
+/** Put a layout's origin at exact room coordinates, height and turn. */
+export function setLayoutPlace(room: Pick<Room, "references" | "layouts">, source: string, next: { x: number; y: number; z: number; rotation: number }) {
+  const now = layoutPlace(room, source);
+  return turnLayout(room, source, now, next.rotation - now.rotation, next.x - now.x, next.y - now.y, next.z - now.z);
+}
+export function removeLayout(room: Pick<Room, "references" | "layouts">, source: string): Pick<Room, "references" | "layouts"> {
+  return { references: room.references.filter((r) => (r.source ?? "") !== source), layouts: room.layouts.filter((l) => l.source !== source) };
 }
 /** Names of the imported drawings in a room; lines from before named imports are grouped under "". */
 export const layoutSources = (references: Reference[]) => [...new Set(references.map((r) => r.source ?? ""))];
@@ -41,7 +92,7 @@ export function referenceSegments(references: Reference[], minLength = 1): Segme
     if (r.text !== undefined) continue;
     for (let i = 1; i < r.points.length; i++) {
       const a = r.points[i - 1], b = r.points[i];
-      if (a && b && distance(a, b) >= minLength) out.push({ a, b, source: "layout" });
+      if (a && b && distance(a, b) >= minLength) out.push({ a, b, source: "layout", layout: r.source ?? "" });
     }
   }
   return out;

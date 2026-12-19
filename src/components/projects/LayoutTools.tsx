@@ -10,7 +10,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { DXF_UNITS, parseDxf, type DxfDrawing } from "@/lib/planner/dxf";
 import { bounds } from "@/lib/planner/geometry";
-import { autoWalls, dxfLayout, type AutoWallOptions, type Reference } from "@/lib/planner/layout";
+import { autoWalls, dxfAt, dxfPlace, layoutPlace, layoutSources, type AutoWallOptions, type LayoutPlace, type Reference } from "@/lib/planner/layout";
 import type { Room, Wall } from "@/lib/planner/model";
 
 function Preview({ references, walls }: { references: Reference[]; walls: Wall[] }) {
@@ -33,16 +33,21 @@ function LayerList({ layers, chosen, onChange }: { layers: string[]; chosen: str
 }
 
 /** Import a DXF drawing as a layout in an existing room: lines to draw walls on and to attach cabinets to. */
-export function LayoutImport({ room, open, onOpenChange, onAdd }: { room: Room; open: boolean; onOpenChange: (open: boolean) => void; onAdd: (references: Reference[], file: File, walls: boolean) => void }) {
+export function LayoutImport({ room, open, onOpenChange, onAdd }: { room: Room; open: boolean; onOpenChange: (open: boolean) => void; onAdd: (added: { references: Reference[]; place: LayoutPlace; file: File; walls: boolean; replace?: string }) => void }) {
   const [file, setFile] = useState<File | null>(null), [drawing, setDrawing] = useState<DxfDrawing | null>(null);
   const [unit, setUnit] = useState("mm"), [scale, setScale] = useState(1), [chosen, setChosen] = useState<string[]>([]);
-  const [place, setPlace] = useState<"corner" | "own">("corner"), [walls, setWalls] = useState(false);
+  const [pos, setPos] = useState("own"), [walls, setWalls] = useState(false);
+  const existing = useMemo(() => layoutSources(room.references), [room.references]);
   const layers = useMemo(() => (drawing ? [...new Set(drawing.shapes.map((s) => s.layer))] : []), [drawing]);
-  const references = useMemo(() => {
-    if (!drawing || !file || !Number.isFinite(scale) || scale <= 0) return [];
+  const place = useMemo<LayoutPlace | null>(() => {
+    if (!drawing || !file || !Number.isFinite(scale) || scale <= 0) return null;
+    // A newer file takes the exact place, height and turn of the layout it replaces.
+    if (pos.startsWith("same:")) return { ...layoutPlace(room, pos.slice(5)), source: file.name, scale };
     const b = bounds({ ...room, references: [] });
-    return dxfLayout(drawing, scale, chosen, file.name, place === "corner" ? { x: room.walls.length ? b.x : 0, y: room.walls.length ? b.y : 0 } : undefined);
-  }, [drawing, file, scale, chosen, place, room]);
+    return dxfPlace(drawing, scale, chosen, file.name, pos === "corner" ? { x: room.walls.length ? b.x : 0, y: room.walls.length ? b.y : 0 } : undefined);
+  }, [drawing, file, scale, chosen, pos, room]);
+  const references = useMemo(() => (drawing && place ? dxfAt(drawing, chosen, place) : []), [drawing, place, chosen]);
+  const heights = useMemo(() => (drawing ? [...new Set(drawing.shapes.flatMap((sh) => (sh.z ? [Math.round(sh.z * scale)] : [])))].sort((a, b) => a - b) : []), [drawing, scale]);
   async function load(f: File) {
     try {
       if (f.size > 20 * 1024 * 1024) throw new Error(tr("DXF files must be smaller than 20 MB"));
@@ -62,13 +67,13 @@ export function LayoutImport({ room, open, onOpenChange, onAdd }: { room: Room; 
         <div className="grid gap-3 sm:grid-cols-3">
           <div><Label>{tr("Drawing units")}</Label><Select value={unit} onValueChange={(v) => { setUnit(v); setScale(DXF_UNITS[v] ?? 1); }}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{Object.keys(DXF_UNITS).map((u) => <SelectItem key={u} value={u}>{tx(u)}</SelectItem>)}</SelectContent></Select></div>
           <div><Label>{tr("Millimetres per drawing unit")}</Label><Input type="number" min="0.001" step="any" value={scale} onChange={(e) => setScale(Number(e.target.value))} /></div>
-          <div><Label>{tr("Position")}</Label><Select value={place} onValueChange={(v) => setPlace(v as "corner" | "own")}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="corner">{tr("Top-left corner of the room")}</SelectItem><SelectItem value="own">{tr("Keep the drawing's own coordinates")}</SelectItem></SelectContent></Select></div>
+          <div><Label>{tr("Position")}</Label><Select value={pos} onValueChange={setPos}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="own">{tr("Drawing origin (0,0,0) on the WCS origin")}</SelectItem><SelectItem value="corner">{tr("Top-left corner of the room")}</SelectItem>{existing.map((e) => <SelectItem key={e} value={`same:${e}`}>{tr`Replace “${e || tr("Imported drawing")}” at the same place`}</SelectItem>)}</SelectContent></Select></div>
         </div>
         <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_220px]"><Preview references={references} walls={[]} /><LayerList layers={layers} chosen={chosen} onChange={setChosen} /></div>
-        <p className="text-sm text-muted-foreground">{tr`Detected units: ${drawing.unit}`} · {size} · {tr`${references.length} lines`}</p>
+        <p className="text-sm text-muted-foreground">{tr`Detected units: ${drawing.unit}`} · {size} · {tr`${references.length} lines`}{heights.length > 0 && <> · {tr`Heights (Z): ${heights.slice(0, 6).join(", ")} mm`}</>}</p>
         {drawing.unsupported.length > 0 && <p className="text-sm text-destructive">{tr("Not imported:")} {drawing.unsupported.join(", ")}</p>}
         <Label className="flex items-center gap-2 text-sm font-normal"><Checkbox checked={walls} onCheckedChange={(v) => setWalls(v === true)} />{tr("Continue with placing the walls automatically")}</Label>
-        <div className="flex justify-end gap-2"><Button variant="outline" onClick={() => onOpenChange(false)}>{tr("Cancel")}</Button><Button disabled={!references.length || !file} onClick={() => { if (file) onAdd(references, file, walls); onOpenChange(false); setFile(null); setDrawing(null); }}>{tr("Add layout")}</Button></div>
+        <div className="flex justify-end gap-2"><Button variant="outline" onClick={() => onOpenChange(false)}>{tr("Cancel")}</Button><Button disabled={!references.length || !file} onClick={() => { if (file && place) onAdd({ references, place, file, walls, ...(pos.startsWith("same:") ? { replace: pos.slice(5) } : {}) }); onOpenChange(false); setFile(null); setDrawing(null); }}>{tr("Add layout")}</Button></div>
       </>}
     </DialogContent>
   </Dialog>;

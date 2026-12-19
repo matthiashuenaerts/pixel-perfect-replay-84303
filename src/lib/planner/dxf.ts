@@ -1,6 +1,6 @@
 import DxfParser from "dxf-parser";
 import type { Point, Wall } from "./model";
-export type DxfShape = { layer: string; type: string; points: Point[]; text?: string };
+export type DxfShape = { layer: string; type: string; points: Point[]; text?: string; /** Height in drawing units, when the entity is not on Z 0. */ z?: number };
 export type DxfDrawing = {
   shapes: DxfShape[];
   unit: string;
@@ -10,10 +10,11 @@ export type DxfDrawing = {
 type Entity = {
   type: string;
   layer?: string;
-  vertices?: { x: number; y: number; bulge?: number }[];
-  position?: Point;
-  startPoint?: Point;
-  center?: Point;
+  vertices?: { x: number; y: number; z?: number; bulge?: number }[];
+  position?: Point & { z?: number };
+  startPoint?: Point & { z?: number };
+  center?: Point & { z?: number };
+  elevation?: number;
   radius?: number;
   startAngle?: number;
   endAngle?: number;
@@ -51,6 +52,8 @@ export function parseDxf(text: string): DxfDrawing {
       if (shapes.length > 20000)
         throw new Error("Drawing exceeds 20,000 entities; simplify it before importing");
       const layer = e.layer === "0" ? inherited : (e.layer ?? inherited);
+      const height = Number(e.elevation ?? e.vertices?.[0]?.z ?? e.center?.z ?? e.startPoint?.z ?? e.position?.z ?? 0);
+      const lift = Number.isFinite(height) && height !== 0 ? { z: height } : {};
       let points: Point[] = [];
       if (["LINE", "LWPOLYLINE", "POLYLINE"].includes(e.type)) {
         const vertices = e.vertices ?? [];
@@ -112,13 +115,13 @@ export function parseDxf(text: string): DxfDrawing {
         continue;
       } else if (e.type === "TEXT" || e.type === "MTEXT") {
         const p = e.startPoint ?? e.position ?? { x: 0, y: 0 };
-        shapes.push({ layer, type: e.type, points: [transform(p)], text: e.text ?? "" });
+        shapes.push({ layer, type: e.type, points: [transform(p)], text: e.text ?? "", ...lift });
         continue;
       } else {
         unsupported.add(e.type);
         continue;
       }
-      shapes.push({ layer, type: e.type, points: points.map(transform) });
+      shapes.push({ layer, type: e.type, points: points.map(transform), ...lift });
     }
   }
   visit(parsed.entities as unknown as Entity[], identity, 0);

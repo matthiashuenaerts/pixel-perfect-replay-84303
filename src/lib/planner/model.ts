@@ -45,7 +45,12 @@ const roomSchema = z.object({
   walls: z.array(wallSchema).max(2000),
   features: z.array(featureSchema).max(1000),
   references: z
-    .array(z.object({ points: z.array(point), text: z.string().optional(), /** Layer in the imported drawing. */ layer: z.string().max(200).optional(), /** Name of the imported drawing this line belongs to. */ source: z.string().max(200).optional() }))
+    .array(z.object({ points: z.array(point), text: z.string().optional(), /** Layer in the imported drawing. */ layer: z.string().max(200).optional(), /** Name of the imported drawing this line belongs to. */ source: z.string().max(200).optional(), /** Height above the floor (mm), from the drawing's Z. */ z: z.number().finite().optional() }))
+    .default([]),
+  /** Where each layout's own origin (0,0,0) sits in the room, so it can be aligned again or replaced by a newer file. */
+  layouts: z
+    .array(z.object({ source: z.string().max(200), x: z.number().finite(), y: z.number().finite(), z: z.number().finite().default(0), rotation: z.number().finite().default(0), scale: z.number().positive().default(1) }))
+    .max(50)
     .default([]),
 });
 const snapshotSchema = z.object({
@@ -191,7 +196,7 @@ export const WINDOW_VIEWS: Record<string, string> = { auto: "Automatic (follows 
 export type Point = z.infer<typeof point>;
 export type Wall = z.infer<typeof wallSchema>;
 export type Feature = z.infer<typeof featureSchema>;
-export type Tool = "select" | "pan" | "wall" | "attach" | "layout" | Feature["kind"];
+export type Tool = "select" | "pan" | "wall" | "attach" | "layout" | "draw" | Feature["kind"];
 export type PlanLayers = {
   references: boolean;
   walls: boolean;
@@ -233,6 +238,7 @@ export function rectangleRoom(name = "Kitchen", width = 4500, depth = 3500, heig
     notes: "",
     features: [],
     references: [],
+    layouts: [],
     walls: corners.map((a, i) => ({
       id: crypto.randomUUID(),
       a,

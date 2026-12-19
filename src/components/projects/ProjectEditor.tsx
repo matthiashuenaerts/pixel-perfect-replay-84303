@@ -34,6 +34,7 @@ import {
   Magnet,
   Move,
   Wand2,
+  PenLine,
 } from "lucide-react";
 import Decimal from "decimal.js";
 import { toast } from "sonner";
@@ -62,7 +63,7 @@ import { WallElevation } from "./WallElevation";
 import { FinishModels } from "./FinishModels";
 import { PaperSpace } from "./PaperSpace";
 import { AutoWallsDialog, LayoutImport } from "./LayoutTools";
-import { layoutSources, moveLayout } from "@/lib/planner/layout";
+import { layoutPlace, layoutSources, removeLayout, setLayoutPlace, turnLayout } from "@/lib/planner/layout";
 import { CabinetConfigurator } from "./CabinetConfigurator";
 import { PRESETS, PRESET_GROUPS, NL_MOUNT, presetConfig, cabinetName, dutchName, countComponents } from "@/lib/planner/cabinet";
 import { isCabinet } from "@/lib/planner/cabinet-item";
@@ -305,6 +306,8 @@ export function ProjectEditor({ project }: { project: Project }) {
       )
         return;
       const mod = e.ctrlKey || e.metaKey;
+      // While drawing, typed keys are lengths and tool letters for the drawing tools.
+      if (tool === "draw" && view === "plan" && !mod && e.key !== "Escape") return;
       if (mod && e.key.toLowerCase() === "s") {
         e.preventDefault();
         void save();
@@ -354,6 +357,9 @@ export function ProjectEditor({ project }: { project: Project }) {
       } else if (e.key.toLowerCase() === "a") {
         setView("plan");
         setTool("attach");
+      } else if (e.key.toLowerCase() === "d" && !mod) {
+        setView("plan");
+        setTool("draw");
       } else if (e.key === "?") setKeysOpen(true);
     };
     window.addEventListener("keydown", key);
@@ -789,17 +795,34 @@ export function ProjectEditor({ project }: { project: Project }) {
                 <Button size="sm" variant="outline" className="px-1 text-xs" onClick={() => setLayoutOpen(true)}><Upload />{tr("Import DXF")}</Button>
                 <Button size="sm" variant="outline" className="px-1 text-xs" disabled={!room.references.length} onClick={() => setAutoWallsOpen(true)}><Wand2 />{tr("Automatic walls")}</Button>
                 <Button size="sm" variant={tool === "wall" ? "secondary" : "outline"} className="px-1 text-xs" onClick={() => { setView("plan"); setTool("wall"); }}><Ruler />{tr("Draw walls on it")}</Button>
-                <Button size="sm" variant={tool === "layout" ? "secondary" : "outline"} className="px-1 text-xs" disabled={!room.references.length} onClick={() => { setView("plan"); setTool("layout"); }}><Move />{tr("Move layout")}</Button>
-                <Button size="sm" variant={tool === "attach" ? "secondary" : "outline"} className="col-span-2 px-1 text-xs" onClick={() => { setView("plan"); setTool("attach"); }}><Magnet />{tr("Attach cabinet to layout")}</Button>
+                <Button size="sm" variant={tool === "layout" ? "secondary" : "outline"} className="px-1 text-xs" disabled={!room.references.length} onClick={() => { setView("plan"); setTool("layout"); }}><Move />{tr("Align layout")}</Button>
+                <Button size="sm" variant={tool === "draw" ? "secondary" : "outline"} className="px-1 text-xs" onClick={() => { setView("plan"); setTool("draw"); }}><PenLine />{tr("Draw (D)")}</Button>
+                <Button size="sm" variant={tool === "attach" ? "secondary" : "outline"} className="px-1 text-xs" onClick={() => { setView("plan"); setTool("attach"); }}><Magnet />{tr("Attach cabinet")}</Button>
               </div>}
-              {layoutSources(room.references).map((source) => (
-                <div key={source} className="flex items-center gap-2 text-xs">
-                  <FileText className="size-3.5 shrink-0 text-muted-foreground" />
-                  <span className="min-w-0 flex-1 truncate">{source ? tx(source) : tr("Imported drawing")}</span>
-                  <span className="shrink-0 text-muted-foreground">{room.references.filter((r) => (r.source ?? "") === source).length}</span>
-                  {manage && <Button size="icon" variant="ghost" className="size-6 shrink-0" title={tr("Remove layout")} aria-label={tr("Remove layout")} onClick={() => { if (window.confirm(tr("Remove this layout from the room? Walls and cabinets stay."))) updateRoom({ references: room.references.filter((r) => (r.source ?? "") !== source) }); }}><Trash2 className="size-3.5" /></Button>}
-                </div>
-              ))}
+              {layoutSources(room.references).map((source) => {
+                const at = layoutPlace(room, source), put = (next: Partial<{ x: number; y: number; z: number; rotation: number }>) => updateRoom(setLayoutPlace(room, source, { x: at.x, y: at.y, z: at.z, rotation: at.rotation, ...next }));
+                return <details key={source} className="rounded-md border border-border text-xs">
+                  <summary className="flex cursor-pointer items-center gap-2 p-1.5">
+                    <FileText className="size-3.5 shrink-0 text-muted-foreground" />
+                    <span className="min-w-0 flex-1 truncate">{source ? tx(source) : tr("Imported drawing")}</span>
+                    <span className="shrink-0 text-muted-foreground">{room.references.filter((r) => (r.source ?? "") === source).length}</span>
+                    {manage && <Button size="icon" variant="ghost" className="size-6 shrink-0" title={tr("Remove layout")} aria-label={tr("Remove layout")} onClick={(e) => { e.preventDefault(); if (window.confirm(tr("Remove this layout from the room? Walls and cabinets stay."))) updateRoom(removeLayout(room, source)); }}><Trash2 className="size-3.5" /></Button>}
+                  </summary>
+                  <div className="space-y-2 border-t border-border p-2">
+                    <p className="text-muted-foreground">{tr("Where the origin (0,0,0) of this layout sits in the WCS.")}</p>
+                    <div className="grid grid-cols-2 gap-2">
+                      <NumberField label="X (mm)" value={at.x} disabled={!manage} onChange={(x) => put({ x })} />
+                      <NumberField label="Y (mm)" value={-at.y || 0} disabled={!manage} onChange={(y) => put({ y: -y })} />
+                      <NumberField label="Z (mm)" value={at.z} disabled={!manage} onChange={(z) => put({ z })} />
+                      <NumberField label="Turn (°)" value={(360 - at.rotation) % 360} disabled={!manage} onChange={(turn) => put({ rotation: (((-turn) % 360) + 360) % 360 })} />
+                    </div>
+                    {manage && <div className="grid grid-cols-2 gap-1">
+                      <Button size="sm" variant="outline" className="px-1 text-xs" onClick={() => put({ x: 0, y: 0, z: 0, rotation: 0 })}>{tr("To the WCS origin")}</Button>
+                      <Button size="sm" variant="outline" className="px-1 text-xs" onClick={() => put({ rotation: (at.rotation + 270) % 360 })}><RotateCw />{tr("Turn 90°")}</Button>
+                    </div>}
+                  </div>
+                </details>;
+              })}
               <h3 className="text-sm font-medium">{tr("Openings & technical points")}</h3>
               <div className="grid grid-cols-2 gap-1">
                 {FEATURE_KINDS.map((k) => (
@@ -883,7 +906,8 @@ export function ProjectEditor({ project }: { project: Project }) {
               onClick={() => setTool("wall")}
             />
             <Icon label={tr("Attach cabinet (A)")} icon={Magnet} active={tool === "attach"} disabled={!manage} onClick={() => { setView("plan"); setTool("attach"); }} />
-            <Icon label={tr("Move layout")} icon={Move} active={tool === "layout"} disabled={!manage || !room?.references.length} onClick={() => { setView("plan"); setTool("layout"); }} />
+            <Icon label={tr("Align layout")} icon={Move} active={tool === "layout"} disabled={!manage || !room?.references.length} onClick={() => { setView("plan"); setTool("layout"); }} />
+            <Icon label={tr("Draw lines, arcs and walls (D)")} icon={PenLine} active={tool === "draw"} disabled={!manage} onClick={() => { setView("plan"); setTool("draw"); }} />
             <Label className="ml-2 flex items-center gap-1.5 text-xs">
               <Checkbox checked={grid} onCheckedChange={(v) => setGrid(v === true)} />{tr("Grid")}</Label>
             <Label className="ml-2 flex items-center gap-1.5 text-xs"><Checkbox checked={snap} onCheckedChange={(v) => setSnap(v === true)} />{tr("Smart snap")}</Label>
@@ -950,7 +974,8 @@ export function ProjectEditor({ project }: { project: Project }) {
                 onMove={move}
                 onDrop={addLibrary}
                 onPlace={(next) => { commit({ ...scene, items: syncItemAttachments(scene.items, scene.items.map((i) => (i.id === next.id ? next : i))) }); setSelected([next.id]); }}
-                onLayoutMove={(dx, dy) => updateRoom({ references: moveLayout(room.references, dx, dy) })}
+                onLayoutMove={(source, pivot, degrees, dx, dy) => updateRoom(turnLayout(room, source, pivot, degrees, dx, dy))}
+                onRoom={updateRoom}
               />
             </Suspense>
           ) : view === "drawing" ? (
@@ -1596,8 +1621,9 @@ export function ProjectEditor({ project }: { project: Project }) {
           </div>
         </DialogContent>
       </Dialog>
-      {room && <LayoutImport room={room} open={layoutOpen} onOpenChange={setLayoutOpen} onAdd={(references, file, walls) => {
-        updateRoom({ references: [...room.references.filter((r) => (r.source ?? "") !== file.name), ...references] });
+      {room && <LayoutImport room={room} open={layoutOpen} onOpenChange={setLayoutOpen} onAdd={({ references, place, file, walls, replace }) => {
+        const drop = new Set([file.name, ...(replace !== undefined ? [replace] : [])]);
+        updateRoom({ references: [...room.references.filter((r) => !drop.has(r.source ?? "")), ...references], layouts: [...room.layouts.filter((l) => !drop.has(l.source)), place] });
         setLayers((old) => ({ ...old, references: true })); setView("plan"); void upload(file);
         if (walls) setAutoWallsOpen(true);
       }} />}
@@ -1638,6 +1664,7 @@ const SHORTCUTS: [string, string][] = [
   ["Ctrl+S", "Save now"],
   ["W", "Draw walls in the plan"],
   ["A", "Attach a cabinet to the layout, a wall or a cabinet"],
+  ["D", "Draw lines, rectangles, circles, arcs, fillets and offsets in the plan"],
   ["V or Esc", "Back to the select tool"],
   ["G / S", "Grid and snapping on or off"],
   ["?", "Show this list"],

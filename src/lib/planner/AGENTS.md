@@ -1,3 +1,5 @@
 # Planner rules
 - Cabinet snapping, auto-placement and countertop detection are pure functions in `src/lib/planner`; the 2D plan and the 3D studio both call them and never reimplement placement. Why: one behaviour in both views, testable without a browser.
 - Imported drawings are `room.references` (with `layer`/`source`); point snapping, typed distances along a line and automatic walls live in `src/lib/planner/layout.ts`, used by the plan and the 3D move tool. Why: same catch points in both views.
+- A layout's place (where its own 0,0,0 sits, turn, scale, height) is stored in `room.layouts`; every move goes through `turnLayout`/`setLayoutPlace` in `layout.ts` so lines and place stay together. Why: a newer DXF can replace the old one at the same place.
+- Plan drawing tools (line, arc, fillet, offset, typed entries) are pure functions in `src/lib/planner/draft.ts`; `PlanCanvas` only collects clicks. WCS: X right, Y up the plan (room `-y`), Z up. Why: testable geometry and one axis convention in 2D and 3D.

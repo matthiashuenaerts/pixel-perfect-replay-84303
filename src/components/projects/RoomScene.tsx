@@ -50,6 +50,8 @@ export type SceneProps = {
   moveGuide?: { a: [number, number, number]; b: [number, number, number]; corner: [number, number, number]; point: [number, number, number] } | undefined;
   onMoveCursor?: ((point: [number, number, number]) => void) | undefined;
   wireframeMode?: boolean | undefined;
+  /** Show the world axes (WCS) at the room origin. */
+  wcs?: boolean | undefined;
   parallelView?: boolean | undefined;
   axisLocks?: { x: boolean; y: boolean; z: boolean };
   onMeasurePoint?: ((point: [number, number, number]) => void) | undefined;
@@ -595,7 +597,7 @@ export function RoomScene(props: SceneProps) {
     const out: [number, number, number][] = [];
     for (const r of room.references) {
       if (r.text !== undefined) continue;
-      for (let i = 1; i < r.points.length && out.length < 16000; i++) { const p = r.points[i - 1], q = r.points[i]; if (p && q) out.push([p.x / 1000, 0.006, p.y / 1000], [q.x / 1000, 0.006, q.y / 1000]); }
+      for (let i = 1; i < r.points.length && out.length < 16000; i++) { const p = r.points[i - 1], q = r.points[i]; if (p && q) out.push([p.x / 1000, (r.z ?? 0) / 1000 + 0.006, p.y / 1000], [q.x / 1000, (r.z ?? 0) / 1000 + 0.006, q.y / 1000]); }
     }
     return out;
   }, [room.references]);
@@ -669,7 +671,15 @@ export function RoomScene(props: SceneProps) {
     {scene.items.filter((i) => i.roomId === room.id && !i.hidden && (!props.isolatedItemId || i.id === props.isolatedItemId)).map((item) => <Cabinet key={item.id} {...props} item={item} />)}
     {!props.isolatedItemId && scene.decor.filter((d) => d.roomId === room.id).map((decor) => <Decoration key={decor.id} {...props} decor={decor} />)}
     {(props.measureMode || props.movePickMode || props.moveTargetMode) && props.measureHoverPoints?.map((point, index) => <MeasureMarker key={`measure-hover-${index}`} point={point} color={index === props.measureDepthIndex ? "#f97316" : "#06b6d4"} pixels={index === props.measureDepthIndex ? 16 : 9} />)}
-    {props.moveTargetMode && layoutLines.length > 1 && <Line points={layoutLines} segments color="#0ea5e9" lineWidth={1.2} depthTest={false} renderOrder={25} userData={{ helper: true }} raycast={() => null} />}
+    {props.wcs && <group userData={{ helper: true }}>
+      {([["X", "#dc2626", [0.6, 0, 0]], ["Y", "#16a34a", [0, 0, -0.6]], ["Z", "#2563eb", [0, 0.6, 0]]] as const).map(([name, color, tip]) => <group key={name}>
+        <Line points={[[0, 0.004, 0], [tip[0], tip[1] + 0.004, tip[2]]]} color={color} lineWidth={3.5} depthTest={false} renderOrder={30} raycast={() => null} />
+        <Html position={[tip[0] * 1.12, tip[1] * 1.12 + 0.004, tip[2] * 1.12]} center style={{ pointerEvents: "none", color, fontWeight: 700, fontSize: 12, textShadow: "0 0 3px #fff, 0 0 3px #fff" }}>{name}</Html>
+      </group>)}
+      <mesh position={[0, 0.004, 0]} raycast={() => null} renderOrder={30}><boxGeometry args={[0.05, 0.05, 0.05]} /><meshBasicMaterial color="#f8fafc" depthTest={false} /></mesh>
+      {room.layouts.map((l) => <Html key={l.source} position={[l.x / 1000, l.z / 1000 + 0.01, l.y / 1000]} center style={{ pointerEvents: "none", fontSize: 10, color: "#0ea5e9", whiteSpace: "nowrap", textShadow: "0 0 3px #fff" }}>⌖ {l.source}</Html>)}
+    </group>}
+    {(props.moveTargetMode || props.wcs) && layoutLines.length > 1 && <Line points={layoutLines} segments color="#0ea5e9" lineWidth={1.2} depthTest={false} renderOrder={25} userData={{ helper: true }} raycast={() => null} />}
     {props.moveTargetMode && props.moveGuide && <group userData={{ helper: true }}>
       <Line points={[props.moveGuide.a, props.moveGuide.b]} color="#ea580c" lineWidth={4} depthTest={false} renderOrder={28} raycast={() => null} />
       <MeasureMarker point={props.moveGuide.corner} color="#ea580c" pixels={18} />
