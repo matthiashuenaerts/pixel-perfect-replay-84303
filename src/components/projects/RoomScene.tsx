@@ -7,6 +7,9 @@ import { Button } from "@/components/ui/button";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { AlwaysStencilFunc, EqualStencilFunc, ReplaceStencilOp, BackSide, Box3, BufferAttribute, BufferGeometry, CanvasTexture, DoubleSide, Mesh, MeshStandardMaterial, OrthographicCamera, PerspectiveCamera, Plane, RepeatWrapping, Shape, SRGBColorSpace, TextureLoader, Vector3, type Group, type InterleavedBufferAttribute, type Ray, type Texture } from "three";
 import type { Material } from "@/lib/library";
+import { rankPickCandidates } from "@/lib/planner/point-picker";
+import { RoomPlateMesh } from "./RoomPlateMesh";
+import type { RoomPlate } from "@/lib/planner/model";
 import type { Scene, Room, Placed, Decor } from "@/lib/planner/model";
 import { bounds, distance, projectOnWall, resizePlaced, snapGrid, snapPlacement, surfaceHeight, type Edge } from "@/lib/planner/geometry";
 import { resolveSlots } from "@/lib/planner/finishes";
@@ -34,6 +37,8 @@ export type SceneProps = {
   selectedComponent?: string | null | undefined;
   exploded?: boolean | undefined;
   sectionView?: boolean | undefined;
+  platePickMode?: boolean | undefined;
+  platePreview?: RoomPlate | null | undefined;
   measureMode?: boolean | undefined;
   measurePoints?: [number, number, number][] | undefined;
   measureHoverPoints?: [number, number, number][] | undefined;
@@ -611,7 +616,7 @@ export function RoomScene(props: SceneProps) {
       if (projected.z < -1 || projected.z > 1) return;
       const x = (projected.x + 1) * size.width / 2, y = (1 - projected.y) * size.height / 2;
       const screenDistance = Math.hypot(x - pointerX, y - pointerY);
-      if (screenDistance > 14) return;
+      if (screenDistance > 26) return;
       const coordinates = point.toArray() as [number, number, number], key = coordinates.map((value) => Math.round(value * 1000)).join(",");
       const depth = cameraPosition.distanceTo(point), current = candidates.get(key);
       if (!current || depth < current.depth) candidates.set(key, { point: coordinates, depth, screenDistance });
@@ -625,9 +630,14 @@ export function RoomScene(props: SceneProps) {
     if (pick || props.moveTargetMode) for (const point of props.moveTargetPoints ?? []) addCorner(new Vector3(...point));
     if (!props.moveTargetMode) {
       const layoutCorners = room.walls.length >= 3 ? room.walls.flatMap((wall) => [wall.a, wall.b]) : [{ x: b.x, y: b.y }, { x: b.x + b.width, y: b.y }, { x: b.x + b.width, y: b.y + b.height }, { x: b.x, y: b.y + b.height }];
-      if (!pick) for (const corner of layoutCorners) for (const height of [0, room.height / 1000]) addCorner(new Vector3(corner.x / 1000, height, corner.y / 1000));
+      if (!pick && !props.platePickMode) for (const corner of layoutCorners) for (const height of [0, room.height / 1000]) addCorner(new Vector3(corner.x / 1000, height, corner.y / 1000));
       for (const hit of event.intersections) {
         if (hit.object.userData["helper"] || !(hit.object instanceof Mesh) || !(hit.object.geometry instanceof BufferGeometry)) continue;
+        if (props.platePickMode) {
+          let parent = hit.object.parent;
+          while (parent && !parent.userData["placedItemId"]) parent = parent.parent;
+          if (!parent) continue;
+        }
         const geometry = hit.object.geometry;
         if (/^(Sphere|Cylinder|Cone|Torus|Capsule|Shape)Geometry$/.test(geometry.type)) continue;
         if (!geometry.boundingBox) geometry.computeBoundingBox();
@@ -637,8 +647,15 @@ export function RoomScene(props: SceneProps) {
           const point = new Vector3(corner & 1 ? box.max.x : box.min.x, corner & 2 ? box.max.y : box.min.y, corner & 4 ? box.max.z : box.min.z);
           addCorner(hit.object.localToWorld(point));
         }
+        // Curved panels expose their actual surface vertices, not only bounding-box corners.
+        if (props.platePickMode && geometry.type !== "BoxGeometry") {
+          const positions = geometry.getAttribute("position");
+          if (positions) for (let i = 0; i < positions.count; i += Math.max(1, Math.ceil(positions.count / 512))) {
+            addCorner(hit.object.localToWorld(new Vector3().fromBufferAttribute(positions, i)));
+          }
+        }
         // A grab point can also be the middle of any edge of a panel.
-        if (pick) for (let axis = 0; axis < 3; axis++) for (let side = 0; side < 4; side++) {
+        if (pick || props.measureMode) for (let axis = 0; axis < 3; axis++) for (let side = 0; side < 4; side++) {
           const low = box.min.toArray(), high = box.max.toArray(), v: [number, number, number] = [0, 0, 0];
           let bit = 0;
           for (let k = 0; k < 3; k++) v[k] = k === axis ? ((low[k] ?? 0) + (high[k] ?? 0)) / 2 : ((side >> bit++) & 1 ? high[k] : low[k]) ?? 0;
@@ -646,7 +663,7 @@ export function RoomScene(props: SceneProps) {
         }
       }
     }
-    props.onMeasureHover([...candidates.values()].sort((a, b) => a.depth - b.depth || a.screenDistance - b.screenDistance).map(({ point }) => point), [pointerX, pointerY]);
+    props.onMeasureHover(rankPickCandidates([...candidates.values()]).map(({ point }) => point), [pointerX, pointerY]);
   };
   return <>
     <color attach="background" args={[palette.sky]} />
@@ -670,7 +687,15 @@ export function RoomScene(props: SceneProps) {
     {!props.isolatedItemId && <Walls room={room} scene={scene} palette={palette} wireframeMode={wireframeMode} parallelView={props.parallelView} viewRef={(view) => views.indexOf(resolve(view)) + 1} />}
     {scene.items.filter((i) => i.roomId === room.id && !i.hidden && (!props.isolatedItemId || i.id === props.isolatedItemId)).map((item) => <Cabinet key={item.id} {...props} item={item} />)}
     {!props.isolatedItemId && scene.decor.filter((d) => d.roomId === room.id).map((decor) => <Decoration key={decor.id} {...props} decor={decor} />)}
-    {(props.measureMode || props.movePickMode || props.moveTargetMode) && props.measureHoverPoints?.map((point, index) => <MeasureMarker key={`measure-hover-${index}`} point={point} color={index === props.measureDepthIndex ? "#f97316" : "#06b6d4"} pixels={index === props.measureDepthIndex ? 16 : 9} />)}
+    {(props.measureMode || props.movePickMode || props.moveTargetMode) && props.measureHoverPoints?.map((point, index) => index === (props.measureDepthIndex ?? 0) ? <group key={`measure-hover-${index}`}>
+      <MeasureMarker point={point} color="#06b6d4" pixels={8} />
+      <Html position={point} center style={{ pointerEvents: "none" }} zIndexRange={[40, 0]}><div className="relative flex size-9 items-center justify-center rounded-full border-[3px] border-primary bg-background/20 shadow-[0_0_0_3px_white]">
+        <span className="absolute h-0.5 w-12 bg-primary" /><span className="absolute h-12 w-0.5 bg-primary" />
+        <div className="absolute left-12 top-0 min-w-44 rounded-lg border-2 border-primary bg-background px-3 py-2 text-foreground shadow-xl"><strong className="block whitespace-nowrap text-xs">{tr("Click to select this point")}</strong><span className="block whitespace-nowrap font-mono text-[10px]">X {Math.round(point[0]*1000)} · Y {Math.round(-point[2]*1000)} · Z {Math.round(point[1]*1000)}</span>{(props.measureHoverPoints?.length ?? 0) > 1 && <span className="block text-[10px]">{tr`Point ${index+1} of ${props.measureHoverPoints?.length ?? 0} · Tab: next`}</span>}</div>
+      </div></Html>
+    </group> : null)}
+    {!props.isolatedItemId && scene.plates.filter((p) => p.roomId === room.id).map((plate) => <RoomPlateMesh key={plate.id} plate={plate} />)}
+    {props.platePreview && <RoomPlateMesh plate={props.platePreview} preview />}
     {props.wcs && <group userData={{ helper: true }}>
       {([["X", "#dc2626", [0.6, 0, 0]], ["Y", "#16a34a", [0, 0, -0.6]], ["Z", "#2563eb", [0, 0.6, 0]]] as const).map(([name, color, tip]) => <group key={name}>
         <Line points={[[0, 0.004, 0], [tip[0], tip[1] + 0.004, tip[2]]]} color={color} lineWidth={3.5} depthTest={false} renderOrder={30} raycast={() => null} />

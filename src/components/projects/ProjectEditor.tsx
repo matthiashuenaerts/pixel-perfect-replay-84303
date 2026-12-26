@@ -943,6 +943,7 @@ export function ProjectEditor({ project }: { project: Project }) {
           {view === "plan" ? (
             <Suspense fallback={<Skeleton className="h-full w-full" />}>
               <PlanCanvas
+                plates={scene.plates}
                 room={room}
                 items={scene.items}
                 selected={selected}

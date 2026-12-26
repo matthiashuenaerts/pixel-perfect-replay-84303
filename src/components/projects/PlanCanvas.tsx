@@ -9,9 +9,12 @@ import { Button } from "@/components/ui/button";
 import { bounds, distance, hangItem, isSkew, snapPoint, snapPlacement } from "@/lib/planner/geometry";
 import { alongSegment, hangLayout, referenceSegments, resolveSnap, segmentAngle, snapSegments, type Segment, type Snap } from "@/lib/planner/layout";
 import { addLines, applyErase, applyFillet, applyOffset, arc3, circlePoints, offsetPolyline, ortho, parseEntry, pickLine, rectPoints, type LinePick } from "@/lib/planner/draft";
+import { plateOutline } from "@/lib/planner/plates";
+import type { RoomPlate } from "@/lib/planner/model";
 import type { Room, Placed, Point, Feature, Tool, PlanLayers } from "@/lib/planner/model";
 type Props = {
   room: Room;
+  plates?: RoomPlate[];
   items: Placed[];
   selected: string[];
   tool: Tool;
@@ -539,6 +542,7 @@ export default function PlanCanvas(props: Props) {
               onDragEnd={(e) => { e.cancelBubble = true; setGuide(null); onJunction(p, { x: e.target.x(), y: e.target.y() }); }}
               onClick={(e) => { e.cancelBubble = true; }} />
           ))}
+          {props.plates?.filter((p) => p.roomId === room.id).map((p) => <Line key={p.id} points={plateOutline(p.path, p.depth).flatMap((v) => [v.x,v.y])} closed fill={p.color} opacity={0.75} stroke={colors.accent} strokeWidth={1/view.scale} listening={false} />)}
           {items
             .filter((i) => layers.cabinets && i.roomId === room.id)
             .map((i) => (
@@ -683,7 +687,8 @@ export default function PlanCanvas(props: Props) {
             <Rect width={ghost.w} height={ghost.d} stroke={colors.accent} strokeWidth={px(2)} dash={[px(6), px(4)]} />
             <Line points={[0, ghost.d - 25, ghost.w, ghost.d - 25]} stroke={colors.accent} strokeWidth={px(2)} />
           </Group>}
-          {attItem && att.step === "grab" && grabPoints(attItem).map((l, k) => { const w = grabWorld(attItem, l), on = l === nearGrab; return <Circle key={`grab${k}`} x={w.x} y={w.y} radius={px(on ? 8 : 5)} fill={on ? SNAP_COLOR.line : colors.background} stroke={SNAP_COLOR.line} strokeWidth={px(2)} listening={false} />; })}
+          {attItem && att.step === "grab" && nearGrab && (() => { const p = grabWorld(attItem,nearGrab); return <Group x={p.x} y={p.y} listening={false}><Line points={[-px(18),0,px(18),0]} stroke={SNAP_COLOR.line} strokeWidth={px(2)} /><Line points={[0,-px(18),0,px(18)]} stroke={SNAP_COLOR.line} strokeWidth={px(2)} /><Rect x={px(24)} y={-px(16)} width={px(190)} height={px(32)} fill={colors.background} stroke={SNAP_COLOR.line} strokeWidth={px(2)} cornerRadius={px(6)} /><Text x={px(30)} y={-px(8)} text={tr("Click to select this point")} fontSize={px(12)} fill={colors.foreground} /></Group>; })()}
+          {attItem && att.step === "grab" && grabPoints(attItem).map((l, k) => { const w = grabWorld(attItem, l), on = !!nearGrab && l[0] === nearGrab[0] && l[1] === nearGrab[1]; return <Circle key={`grab${k}`} x={w.x} y={w.y} radius={px(on ? 11 : 4)} fill={on ? SNAP_COLOR.line : colors.background} stroke={SNAP_COLOR.line} strokeWidth={px(2)} listening={false} />; })}
           {shown && shown.kind !== "free" && <Group listening={false}>
             <Line points={[shown.segment.a.x, shown.segment.a.y, shown.segment.b.x, shown.segment.b.y]} stroke={SNAP_COLOR[shown.kind]} strokeWidth={px(3)} opacity={0.85} />
             {shown.kind === "line" && <>

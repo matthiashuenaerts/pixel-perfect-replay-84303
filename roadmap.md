@@ -29,3 +29,5 @@
 - [ ] Builder follow-up: saving own style presets (needs a place in the database).
 - [x] DXF layout in a room: import, move, draw walls on it, automatic walls (outline or drawn thickness), attach tool with corner/middle snap and typed distance from the closest corner in plan and 3D. Code checks and tests pass; not opened in the signed-in app.
 - [x] Layouts keep the DXF's own X, Y, Z; align a layout like a cabinet (grab point, snap, Space to turn, slanted lines), exact X/Y/Z/turn fields, replace a layout by a newer file at the same place; drawing tools in the plan (line, rectangle, circle, arc, fillet, offset, erase, typed lengths, ortho) as walls or layout lines; WCS in the plan and a clickable WCS in 3D. Code checks and tests pass; not opened in the signed-in app.
+
+- [x] Room plate drawing: cabinet start/end points, depth and height, three-point curved paths, live 3D preview, plan visibility and removal; clearer point crosshair/coordinates, nearest-pointer priority and larger snap area. Code checks and 180 automated tests pass; signed-in drawing and saving not exercised.

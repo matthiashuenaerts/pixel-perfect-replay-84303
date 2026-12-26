@@ -172,8 +172,15 @@ export const layoutSchema = z.object({
   viewports: z.array(viewportSchema).max(40).default([]),
   entities: z.array(sheetEntitySchema).max(2000).default([]),
 });
+export const roomPlateSchema = z.object({
+  id: z.string().uuid(), roomId: z.string().uuid(), kind: z.enum(["toe", "ceiling"]),
+  path: z.array(point).min(2).max(500), depth: z.number().finite().refine((n) => Math.abs(n) >= 1 && Math.abs(n) <= 3000),
+  z: z.number().finite(), height: z.number().positive().max(3000), color: z.string().max(30),
+});
+export type RoomPlate = z.infer<typeof roomPlateSchema>;
 export const sceneSchema = z.object({
   schemaVersion: z.literal(1),
+  plates: z.array(roomPlateSchema).max(200).default([]),
   rooms: z.array(roomSchema).min(1).max(50),
   items: z.array(placedSchema).max(2000),
   models: z.array(finishModelSchema).max(100).default([]),
