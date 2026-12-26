@@ -1,3 +1,4 @@
+import { CameraWheelZoom } from "@/components/projects/CameraWheelZoom";
 import { tr, tx } from "@/lib/i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
@@ -177,7 +178,7 @@ export default function CabinetPreview(p: PreviewProps) {
     else if (tool === "size") { const sc = target.scale; p.onPart(picked.id, { size: [Math.abs(picked.size[0] * sc.x), Math.abs(picked.size[1] * sc.y), Math.abs(picked.size[2] * sc.z)] }); target.scale.set(1, 1, 1); }
   };
   return <Canvas dpr={[1, 2]} onCreated={({ gl }) => { gl.localClippingEnabled = true; }} onPointerMissed={() => { p.onHover(null); if (tool === "select") p.onSelect(null); }} style={{ cursor: tool === "measure" || tool === "shelf" || tool === "divider" ? "crosshair" : "default" }}>
-    {p.ortho ? <OrthographicCamera makeDefault position={[reach * 1.25, reach * 0.75, reach * 1.9]} zoom={260 / Math.max(0.3, reach)} near={-50} far={100} /> : <PerspectiveCamera makeDefault position={[reach * 1.25, reach * 0.75, reach * 1.9]} fov={32} near={0.01} far={60} />}
+    {p.ortho ? <OrthographicCamera makeDefault position={[reach * 1.25, reach * 0.75, reach * 1.9]} zoom={260 / Math.max(0.3, reach)} near={-50} far={100} /> : <PerspectiveCamera makeDefault position={[reach * 1.25, reach * 0.75, reach * 1.9]} fov={32} near={0.001} far={10000} />}
     <color attach="background" args={["#f4f2ee"]} />
     <ambientLight intensity={1.1} />
     <directionalLight position={[3, 5, 4]} intensity={1.7} />
@@ -193,7 +194,8 @@ export default function CabinetPreview(p: PreviewProps) {
     {p.measures.map((m, i) => <MeasureView key={i} m={m} center={center} />)}
     {from && <mesh position={mm(from, center)} renderOrder={5}><sphereGeometry args={[0.008, 12, 12]} /><meshBasicMaterial color="#dc2626" depthTest={false} /></mesh>}
     <gridHelper args={[6, 60, "#c9c4ba", "#e2ded6"]} position={[0, -dims.h / 2000 - 0.001, 0]} />
-    <OrbitControls makeDefault enablePan zoomToCursor minDistance={0.15} maxDistance={12} />
+    <OrbitControls makeDefault enablePan enableZoom={false} minDistance={0} maxDistance={Infinity} />
+    <CameraWheelZoom />
     <ViewRig view={p.view} reach={reach} ortho={p.ortho} />
   </Canvas>;
 }

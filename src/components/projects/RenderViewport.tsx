@@ -6,6 +6,7 @@ import { CustomBlending, DataTexture, Mesh, type Material, EquirectangularReflec
 import type { OrbitControls as Controls } from "three-stdlib";
 import { FullScreenQuad } from "three/examples/jsm/postprocessing/Pass.js";
 import type { WebGLPathTracer } from "three-gpu-pathtracer";
+import { bindCameraZoom, travelCamera, zoomButtonPixels } from "@/lib/planner/camera-zoom";
 import type { Scene } from "@/lib/planner/model";
 
 export type CameraView = { position: [number, number, number]; target: [number, number, number]; fov: number };
@@ -24,6 +25,7 @@ export function RenderViewport({ target, rendering, samples, width, fov, project
   const fly = useRef<{ position: Vector3; target: Vector3 } | null>(null);
   const ready = useRef(false);
   useEffect(() => {
+    if (camera instanceof PerspectiveCamera || camera instanceof OrthographicCamera) { camera.near = 0.001; camera.far = 10000; camera.updateProjectionMatrix(); }
     if (camera instanceof PerspectiveCamera) { camera.fov = fov; camera.updateProjectionMatrix(); }
   }, [camera, fov]);
   useEffect(() => {
@@ -106,12 +108,12 @@ export function RenderViewport({ target, rendering, samples, width, fov, project
       orbit.update();
     };
     const endTurn = () => { turn = null; };
-    const stopFly = () => { fly.current = null; };
+    const stopZoom = bindCameraZoom(el, camera, () => controls.current, () => { fly.current = null; });
     el.addEventListener("pointerdown", startTurn);
     window.addEventListener("pointermove", doTurn);
     window.addEventListener("pointerup", endTurn);
     window.addEventListener("pointercancel", endTurn);
-    el.addEventListener("wheel", stopFly, { passive: true });
+
     onApi({
       capture: () => new Promise((resolve, reject) => {
         if (!rendering) gl.render(scene, camera);
@@ -120,10 +122,9 @@ export function RenderViewport({ target, rendering, samples, width, fov, project
       camera: () => ({ position: camera.position.toArray() as [number, number, number], target: (controls.current?.target ?? new Vector3(...target)).toArray() as [number, number, number], fov: camera instanceof PerspectiveCamera ? camera.fov : 50 }),
       restore: (view) => { if (camera instanceof PerspectiveCamera) { camera.fov = view.fov; camera.updateProjectionMatrix(); } fly.current = { position: new Vector3(...view.position), target: new Vector3(...view.target) }; },
       zoom: (factor) => {
-        const t = controls.current?.target ?? new Vector3(...target);
-        if (camera instanceof OrthographicCamera) { camera.zoom = Math.min(60, Math.max(0.15, camera.zoom / factor)); camera.updateProjectionMatrix(); controls.current?.update(); return; }
-        const from = fly.current?.position ?? camera.position, offset = from.clone().sub(t), length = Math.min(30, Math.max(0.05, offset.length() * factor));
-        fly.current = { position: t.clone().add(offset.setLength(length)), target: t.clone() };
+        fly.current = null;
+        travelCamera(camera, controls.current?.target ?? new Vector3(...target), zoomButtonPixels(factor));
+        controls.current?.update();
       },
       frame: (center, dimensions) => {
         const t = new Vector3(...center), fovRad = (camera instanceof PerspectiveCamera ? camera.fov : 50) * Math.PI / 180;
@@ -153,7 +154,7 @@ export function RenderViewport({ target, rendering, samples, width, fov, project
         return p ? { x: Math.round(p.x * 1000), y: Math.round(p.z * 1000) } : null;
       },
     });
-    return () => { el.removeEventListener("pointerdown", startTurn); window.removeEventListener("pointermove", doTurn); window.removeEventListener("pointerup", endTurn); window.removeEventListener("pointercancel", endTurn); el.removeEventListener("wheel", stopFly); onApi(null); };
+    return () => { el.removeEventListener("pointerdown", startTurn); window.removeEventListener("pointermove", doTurn); window.removeEventListener("pointerup", endTurn); window.removeEventListener("pointercancel", endTurn); stopZoom(); onApi(null); };
   }, [gl, scene, camera, rendering, measureMode, target, onApi]);
   useEffect(() => {
     if (!rendering) return;
@@ -222,7 +223,7 @@ export function RenderViewport({ target, rendering, samples, width, fov, project
     } else gl.render(scene, camera);
     if (!ready.current && state.clock.elapsedTime > 0.1) { ready.current = true; onReady(); }
   }, 1);
-  return <OrbitControls ref={controls} makeDefault target={target} enabled={!rendering} mouseButtons={{ LEFT: -1 as unknown as MOUSE, MIDDLE: MOUSE.PAN, RIGHT: MOUSE.PAN }} zoomToCursor zoomSpeed={1.15} minDistance={0.05} maxDistance={30} minZoom={0.15} maxZoom={60} minPolarAngle={0.01} maxPolarAngle={Math.PI - 0.01} enableDamping dampingFactor={0.12} />;
+  return <OrbitControls ref={controls} makeDefault target={target} enabled={!rendering} mouseButtons={{ LEFT: -1 as unknown as MOUSE, MIDDLE: MOUSE.PAN, RIGHT: MOUSE.PAN }} enableZoom={false} minDistance={0} maxDistance={Infinity} minPolarAngle={0.01} maxPolarAngle={Math.PI - 0.01} enableDamping dampingFactor={0.12} />;
 }
 /** Replaces single stray bright pixels (left over light noise) with the tone of their surroundings. */
 function despeckle(source: HTMLCanvasElement): HTMLCanvasElement {
