@@ -30,5 +30,33 @@
  "wood_veneer": {
   "id": "oak_veneer_01",
   "size": 1.83
+ },
+ "floor_walnut": {
+  "id": "wood_floor",
+  "size": 1.7
+ },
+ "floor_herringbone": {
+  "id": "herringbone_parquet",
+  "size": 3.4
+ },
+ "floor_porcelain": {
+  "id": "granite_tile",
+  "size": 2.3
+ },
+ "floor_smooth": {
+  "id": "painted_plaster_wall",
+  "size": 2.0
+ },
+ "wall_redbrick": {
+  "id": "brick_wall_001",
+  "size": 3.0
+ },
+ "wall_stone": {
+  "id": "white_sandstone_bricks",
+  "size": 2.0
+ },
+ "wall_slats": {
+  "id": "synthetic_wood",
+  "size": 2.0
  }
 }
