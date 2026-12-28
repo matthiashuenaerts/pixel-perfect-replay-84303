@@ -1,0 +1,64 @@
+INSERT INTO public.permission_matrix(organization_id,role,permission,allowed) SELECT o.id,r.role::public.app_role,'projects.manage',r.role IN ('admin','designer','sales') FROM public.organizations o CROSS JOIN (VALUES('admin'),('designer'),('sales'),('production'),('viewer')) r(role) ON CONFLICT (organization_id,role,permission) DO NOTHING;
+CREATE TABLE public.clients(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),organization_id uuid NOT NULL REFERENCES public.organizations(id),name text NOT NULL,email text,phone text,address text,notes text,deleted_at timestamptz,created_at timestamptz NOT NULL DEFAULT now(),updated_at timestamptz NOT NULL DEFAULT now());
+GRANT SELECT,INSERT,UPDATE,DELETE ON public.clients TO authenticated; GRANT ALL ON public.clients TO service_role;
+ALTER TABLE public.clients ENABLE ROW LEVEL SECURITY;
+CREATE POLICY clients_read ON public.clients FOR SELECT TO authenticated USING(public.is_org_member(organization_id));
+CREATE POLICY clients_write ON public.clients FOR ALL TO authenticated USING(public.has_permission(organization_id,'projects.manage')) WITH CHECK(public.has_permission(organization_id,'projects.manage'));
+CREATE INDEX clients_org_idx ON public.clients(organization_id);
+CREATE TRIGGER clients_updated BEFORE UPDATE ON public.clients FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();
+CREATE TABLE public.projects(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),organization_id uuid NOT NULL REFERENCES public.organizations(id),client_id uuid REFERENCES public.clients(id),name text NOT NULL,address text NOT NULL DEFAULT '',notes text NOT NULL DEFAULT '',status text NOT NULL DEFAULT 'measure',vat_scenario text NOT NULL DEFAULT 'standard',vat_rate numeric(14,4) NOT NULL DEFAULT 21,vat_declaration text NOT NULL DEFAULT '',scene jsonb NOT NULL DEFAULT '{}'::jsonb,version integer NOT NULL DEFAULT 0,created_by uuid NOT NULL DEFAULT auth.uid(),deleted_at timestamptz,created_at timestamptz NOT NULL DEFAULT now(),updated_at timestamptz NOT NULL DEFAULT now());
+GRANT SELECT,DELETE ON public.projects TO authenticated;
+GRANT INSERT(organization_id,client_id,name,address,notes,status,vat_scenario,vat_rate,vat_declaration) ON public.projects TO authenticated;
+GRANT UPDATE(client_id,name,address,notes,status,vat_scenario,vat_rate,vat_declaration,deleted_at) ON public.projects TO authenticated;
+GRANT ALL ON public.projects TO service_role;
+ALTER TABLE public.projects ENABLE ROW LEVEL SECURITY;
+CREATE POLICY projects_read ON public.projects FOR SELECT TO authenticated USING(public.is_org_member(organization_id));
+CREATE POLICY projects_create ON public.projects FOR INSERT TO authenticated WITH CHECK(public.has_permission(organization_id,'projects.manage'));
+CREATE POLICY projects_update ON public.projects FOR UPDATE TO authenticated USING(public.has_permission(organization_id,'projects.manage')) WITH CHECK(public.has_permission(organization_id,'projects.manage'));
+CREATE POLICY projects_delete ON public.projects FOR DELETE TO authenticated USING(public.has_permission(organization_id,'projects.manage'));
+CREATE INDEX projects_org_idx ON public.projects(organization_id,updated_at DESC); CREATE INDEX projects_client_idx ON public.projects(client_id);
+CREATE TRIGGER projects_updated BEFORE UPDATE ON public.projects FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();
+CREATE FUNCTION public.guard_project_details() RETURNS trigger LANGUAGE plpgsql SET search_path=public AS $$ BEGIN
+IF length(trim(NEW.name))=0 OR length(NEW.name)>200 THEN RAISE EXCEPTION 'Project name is required (maximum 200 characters)'; END IF;
+IF NEW.status NOT IN ('lead','measure','design','quote','won','production','installed','completed') THEN RAISE EXCEPTION 'Invalid project status'; END IF;
+IF NEW.vat_scenario NOT IN ('standard','renovation','custom') OR NEW.vat_rate < 0 OR NEW.vat_rate > 100 THEN RAISE EXCEPTION 'Invalid VAT settings'; END IF;
+IF NEW.client_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM public.clients WHERE id=NEW.client_id AND organization_id=NEW.organization_id AND deleted_at IS NULL) THEN RAISE EXCEPTION 'Client is not in this organization'; END IF;
+RETURN NEW; END $$;
+CREATE TRIGGER projects_validate BEFORE INSERT OR UPDATE ON public.projects FOR EACH ROW EXECUTE FUNCTION public.guard_project_details();
+CREATE TABLE public.project_versions(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),organization_id uuid NOT NULL REFERENCES public.organizations(id),project_id uuid NOT NULL REFERENCES public.projects(id) ON DELETE CASCADE,version integer NOT NULL,scene jsonb NOT NULL,created_by uuid NOT NULL DEFAULT auth.uid(),created_at timestamptz NOT NULL DEFAULT now(),updated_at timestamptz NOT NULL DEFAULT now(),UNIQUE(project_id,version));
+GRANT SELECT ON public.project_versions TO authenticated; GRANT ALL ON public.project_versions TO service_role;
+ALTER TABLE public.project_versions ENABLE ROW LEVEL SECURITY;
+CREATE POLICY versions_read ON public.project_versions FOR SELECT TO authenticated USING(public.is_org_member(organization_id));
+CREATE INDEX versions_org_idx ON public.project_versions(organization_id); CREATE INDEX versions_project_idx ON public.project_versions(project_id,version DESC);
+CREATE TABLE public.placed_items(id uuid PRIMARY KEY,organization_id uuid NOT NULL REFERENCES public.organizations(id),project_id uuid NOT NULL REFERENCES public.projects(id) ON DELETE CASCADE,library_item_id uuid REFERENCES public.library_items(id),room_id uuid NOT NULL,run_name text NOT NULL DEFAULT '',x_mm numeric NOT NULL,y_mm numeric NOT NULL,z_mm numeric NOT NULL DEFAULT 0,rotation numeric NOT NULL DEFAULT 0,width_mm integer NOT NULL,height_mm integer NOT NULL,depth_mm integer NOT NULL,quantity integer NOT NULL DEFAULT 1,material_slots jsonb NOT NULL DEFAULT '{}',snapshot jsonb NOT NULL,notes text NOT NULL DEFAULT '',created_at timestamptz NOT NULL DEFAULT now(),updated_at timestamptz NOT NULL DEFAULT now());
+GRANT SELECT ON public.placed_items TO authenticated; GRANT ALL ON public.placed_items TO service_role;
+ALTER TABLE public.placed_items ENABLE ROW LEVEL SECURITY;
+CREATE POLICY placed_read ON public.placed_items FOR SELECT TO authenticated USING(public.is_org_member(organization_id));
+CREATE INDEX placed_org_idx ON public.placed_items(organization_id); CREATE INDEX placed_project_idx ON public.placed_items(project_id); CREATE INDEX placed_library_idx ON public.placed_items(library_item_id);
+CREATE FUNCTION public.save_project_scene(_project uuid,_expected_version integer,_scene jsonb) RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$
+DECLARE p public.projects; v integer; r jsonb; item jsonb;
+BEGIN
+SELECT * INTO p FROM public.projects WHERE id=_project AND deleted_at IS NULL FOR UPDATE;
+IF p.id IS NULL OR NOT public.has_permission(p.organization_id,'projects.manage') THEN RAISE EXCEPTION 'Not allowed to edit this project'; END IF;
+IF p.version <> _expected_version THEN RAISE EXCEPTION 'Project changed in another session. Reload before saving.'; END IF;
+IF jsonb_typeof(_scene->'rooms') IS DISTINCT FROM 'array' OR jsonb_typeof(_scene->'items') IS DISTINCT FROM 'array' OR jsonb_array_length(_scene->'rooms')=0 OR jsonb_array_length(_scene->'rooms')>50 OR jsonb_array_length(_scene->'items')>2000 OR pg_column_size(_scene)>5000000 THEN RAISE EXCEPTION 'Invalid or oversized project plan'; END IF;
+FOR item IN SELECT * FROM jsonb_array_elements(_scene->'items') LOOP
+IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(_scene->'rooms') room WHERE room->>'id'=item->>'roomId') THEN RAISE EXCEPTION 'Cabinet room is missing'; END IF;
+IF (item->>'w')::integer <= 0 OR (item->>'h')::integer <= 0 OR (item->>'d')::integer <= 0 OR (item->>'quantity')::integer < 1 THEN RAISE EXCEPTION 'Invalid cabinet dimensions or quantity'; END IF;
+IF NOT EXISTS(SELECT 1 FROM public.library_items l WHERE l.id=(item->'snapshot'->>'id')::uuid AND (l.organization_id IS NULL OR l.organization_id=p.organization_id)) THEN RAISE EXCEPTION 'Cabinet is not in this organization library'; END IF;
+END LOOP;
+v:=p.version+1;
+UPDATE public.projects SET scene=_scene,version=v WHERE id=p.id;
+INSERT INTO public.project_versions(organization_id,project_id,version,scene,created_by) VALUES(p.organization_id,p.id,v,_scene,auth.uid());
+DELETE FROM public.placed_items WHERE project_id=p.id;
+FOR item IN SELECT * FROM jsonb_array_elements(_scene->'items') LOOP
+INSERT INTO public.placed_items(id,organization_id,project_id,library_item_id,room_id,run_name,x_mm,y_mm,z_mm,rotation,width_mm,height_mm,depth_mm,quantity,material_slots,snapshot,notes) VALUES((item->>'id')::uuid,p.organization_id,p.id,(item->'snapshot'->>'id')::uuid,(item->>'roomId')::uuid,coalesce(item->>'run',''),(item->>'x')::numeric,(item->>'y')::numeric,coalesce((item->>'z')::numeric,0),coalesce((item->>'rotation')::numeric,0),(item->>'w')::integer,(item->>'h')::integer,(item->>'d')::integer,(item->>'quantity')::integer,coalesce(item->'slots','{}'::jsonb),item->'snapshot',coalesce(item->>'notes',''));
+END LOOP;
+RETURN v;
+END $$;
+REVOKE ALL ON FUNCTION public.save_project_scene(uuid,integer,jsonb) FROM PUBLIC,anon; GRANT EXECUTE ON FUNCTION public.save_project_scene(uuid,integer,jsonb) TO authenticated;
+CREATE POLICY project_files_read ON storage.objects FOR SELECT TO authenticated USING(bucket_id='projects' AND public.is_org_member((storage.foldername(name))[1]::uuid));
+CREATE POLICY project_files_add ON storage.objects FOR INSERT TO authenticated WITH CHECK(bucket_id='projects' AND public.has_permission((storage.foldername(name))[1]::uuid,'projects.manage'));
+CREATE POLICY project_files_remove ON storage.objects FOR DELETE TO authenticated USING(bucket_id='projects' AND public.has_permission((storage.foldername(name))[1]::uuid,'projects.manage'));
+CREATE FUNCTION public.add_project_permissions() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$ BEGIN INSERT INTO public.permission_matrix(organization_id,role,permission,allowed) SELECT NEW.id,r.role::public.app_role,'projects.manage',r.role IN ('admin','designer','sales') FROM (VALUES('admin'),('designer'),('sales'),('production'),('viewer')) r(role) ON CONFLICT (organization_id,role,permission) DO NOTHING; RETURN NEW; END $$;
+CREATE TRIGGER organization_project_permissions AFTER INSERT ON public.organizations FOR EACH ROW EXECUTE FUNCTION public.add_project_permissions();

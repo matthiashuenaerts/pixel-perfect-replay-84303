@@ -1,0 +1,3 @@
+revoke execute on function public.audit_permission_change(), public.contact_rate_limit(), public.handle_new_user(), public.guard_permission_update(), public.guard_org_update() from public, anon, authenticated;
+revoke execute on function public.has_permission(uuid,text), public.is_org_member(uuid), public.org_role(uuid), public.shares_org_with(uuid) from public, anon;
+grant execute on function public.shares_org_with(uuid) to authenticated;
