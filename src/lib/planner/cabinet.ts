@@ -108,6 +108,28 @@ export const HINGE_TYPES = {
   clip110: "Potscharnier 110° opliggend", clip110_half: "Potscharnier 110° half opliggend", clip_inset: "Potscharnier 110° inliggend", wide155: "Wijdhoekscharnier 155°", wide170: "Wijdhoekscharnier 170°",
   glass: "Glasdeurscharnier", blind: "Scharnier voor blinde hoek", angle45: "Hoekscharnier 45°",
 } as const;
+
+export const HINGE_FINISHES = { onyx: "Onyx black (ONYX)", nickel: "Nikkel" } as const;
+export const HINGE_PLATES = { plate_horizontal_0: "Montageplaat horizontaal (0 mm)", plate_horizontal_3: "Montageplaat horizontaal (+3 mm)", plate_cross_0: "Montageplaat kruismontage (0 mm)" } as const;
+export const HINGE_COVERS = { cover_standard: "Afdekkap standaard", cover_branded: "Afdekkap met Blum logo", cover_none: "Geen afdekkap" } as const;
+export const HINGE_SYSTEMS = {
+  cliptop_blumotion_110: { label: "CLIP top BLUMOTION 110°", angle: 110, blumotion: true, tipon: false, mounting: "screw_on" },
+  cliptop_110: { label: "CLIP top 110°", angle: 110, blumotion: false, tipon: false, mounting: "screw_on" },
+  cliptop_blumotion_155: { label: "CLIP top BLUMOTION 155° (0-protrusion)", angle: 155, blumotion: true, tipon: false, mounting: "screw_on" },
+  cliptop_155: { label: "CLIP top 155°", angle: 155, blumotion: false, tipon: false, mounting: "screw_on" },
+} as const;
+export type HingeSystemId = keyof typeof HINGE_SYSTEMS;
+export type HingeFinishId = keyof typeof HINGE_FINISHES;
+export const HINGE_COMBINATIONS = [
+  { id: "comb_blum_110_onyx_h", name: "CLIP top BLUMOTION 110° + horizontale montageplaat + afdekkap (ONYX)", system: "cliptop_blumotion_110", finish: "onyx", plate: "plate_horizontal_0", cover: "cover_standard", article: "71B3550 / 173H7100 / 70.1503" },
+  { id: "comb_blum_110_nickel_h", name: "CLIP top BLUMOTION 110° + horizontale montageplaat + afdekkap (Nikkel)", system: "cliptop_blumotion_110", finish: "nickel", plate: "plate_horizontal_0", cover: "cover_standard", article: "71B3550 / 173H7100 / 70.1503" },
+  { id: "comb_blum_110_onyx_h3", name: "CLIP top BLUMOTION 110° + montageplaat +3mm (ONYX)", system: "cliptop_blumotion_110", finish: "onyx", plate: "plate_horizontal_3", cover: "cover_standard", article: "71B3550 / 173H7130 / 70.1503" },
+  { id: "comb_blum_110_nickel_h3", name: "CLIP top BLUMOTION 110° + montageplaat +3mm (Nikkel)", system: "cliptop_blumotion_110", finish: "nickel", plate: "plate_horizontal_3", cover: "cover_standard", article: "71B3550 / 173H7130 / 70.1503" },
+  { id: "comb_blum_110_plain_onyx", name: "CLIP top 110° + horizontale montageplaat (ONYX)", system: "cliptop_110", finish: "onyx", plate: "plate_horizontal_0", cover: "cover_standard", article: "71T3550 / 173H7100 / 70.1503" },
+  { id: "comb_blum_110_plain_nickel", name: "CLIP top 110° + horizontale montageplaat (Nikkel)", system: "cliptop_110", finish: "nickel", plate: "plate_horizontal_0", cover: "cover_standard", article: "71T3550 / 173H7100 / 70.1503" },
+  { id: "comb_blum_155_onyx", name: "CLIP top BLUMOTION 155° + montageplaat (ONYX)", system: "cliptop_blumotion_155", finish: "onyx", plate: "plate_horizontal_0", cover: "cover_standard", article: "71B7550 / 173H7100 / 70.1503" },
+  { id: "comb_blum_155_nickel", name: "CLIP top BLUMOTION 155° + montageplaat (Nikkel)", system: "cliptop_blumotion_155", finish: "nickel", plate: "plate_horizontal_0", cover: "cover_standard", article: "71B7550 / 173H7100 / 70.1503" },
+] as const;
 export const LEGS = { adjustable: "Stelpoten", fixed: "Vaste sokkel", none: "Geen" } as const;
 export const HANGERS = { hidden: "Verdekte ophangbeugels + rail", visible: "Zichtbare ophangbeugels", screws: "Rechtstreeks geschroefd" } as const;
 export const HANDLE_FITS = { auto: "Variabel · volgt de frontmaat", fixed: "Vaste lengte", full: "Over de volledige frontmaat" } as const;
@@ -180,6 +202,16 @@ export const cabinetConfigSchema = z.object({
     hingeRules: z.array(sizeRule).max(8).default([]),
     /** Doors at least this wide get one extra hinge; 0 switches it off. */
     hingeWide: z.number().min(0).max(2000).default(0),
+    hingeSystem: z.string().max(60).default("cliptop_blumotion_110"),
+    hingeFinish: z.enum(["onyx", "nickel"]).default("onyx"),
+    hingePlate: z.string().max(60).default("plate_horizontal_0"),
+    hingeCover: z.string().max(60).default("cover_standard"),
+    hingeCupDia: z.number().min(20).max(60).default(35),
+    hingeCupDepth: z.number().min(8).max(20).default(12.5),
+    hingeTab: z.number().min(0).max(20).default(3),
+    hingeScrewSpacing: z.number().min(20).max(80).default(45),
+    hingePlateHoleSpacing: z.number().min(20).max(64).default(32),
+    hingePlateFrontOffset: z.number().min(10).max(80).default(37),
     /** Hardware-list line → article from the hardware catalogue. */
     articles: z.record(z.string().max(200), z.string().uuid()).default({}),
     legs: z.enum(keys(LEGS)).default("adjustable"), hanger: z.enum(keys(HANGERS)).default("hidden"),

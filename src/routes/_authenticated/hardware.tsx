@@ -21,6 +21,10 @@ import { HARDWARE_CSV_TEMPLATE, hardwareCsvRows, type HardwareCsvRow } from "@/l
 import { download, hardwarePartsQuery, hardwareQuery, suppliersQuery, toCsv } from "@/lib/library";
 import { useActiveOrg } from "@/lib/org";
 import { CATEGORY_KEYS, HARDWARE_CATEGORIES, articleMap, categoryOf, isSet, partsOf, setPrice, type Article } from "@/lib/planner/hardware";
+import { HINGE_COMBINATIONS } from "@/lib/planner/cabinet";
+import { HingePreview } from "@/components/app/HingePreview";
+import { HingeDrillTemplate } from "@/components/app/HingeDrillTemplate";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 export const Route = createFileRoute("/_authenticated/hardware")({
   head: () => ({ meta: [...pageMeta(tr("Hardware"), tr("Manage hardware, fittings and accessory prices for KitchenFlow cabinet calculations."))] }),
@@ -42,6 +46,21 @@ function Page() {
   const sup = useQuery({ ...suppliersQuery(orgId), enabled: !!org });
   const [edit, setEdit] = useState<Draft | null>(null), [busy, setBusy] = useState(false);
   const [importRows, setImportRows] = useState<HardwareCsvRow[] | null>(null), fileRef = useRef<HTMLInputElement>(null);
+  const [hingeDetail, setHingeDetail] = useState<string | null>(null);
+  const imgKey = `hw-images:${orgId}`;
+  const [hwImages, setHwImages] = useState<Record<string, string>>(() => { try { return JSON.parse(localStorage.getItem(imgKey) || "{}"); } catch { return {}; } });
+  const saveHwImage = (id: string, dataUrl: string | null) => { setHwImages((prev) => { const next = { ...prev }; if (dataUrl) next[id] = dataUrl; else delete next[id]; try { localStorage.setItem(imgKey, JSON.stringify(next)); } catch {} return next; }); };
+  const pickHwImage = (id: string, file: File) => { if (!file.type.startsWith("image/")) { toast.error(tr("Choose an image file")); return; } if (file.size > 2 * 1024 * 1024) { toast.error(tr("Image is too large (max 2 MB)")); return; } const r = new FileReader(); r.onload = () => { if (typeof r.result === "string") saveHwImage(id, r.result); }; r.readAsDataURL(file); };
+  type Drill = { edgeOffset:number; tab:number; cupDia:number; cupDepth:number; screwSpacing:number; plateHoleSpacing:number; plateFrontOffset:number };
+  const drillDefaults: Drill = { edgeOffset: 90, tab: 3, cupDia: 35, cupDepth: 12.5, screwSpacing: 45, plateHoleSpacing: 32, plateFrontOffset: 37 };
+  const drillKey = `hw-drill:${orgId}`;
+  const [hwDrills, setHwDrills] = useState<Record<string, Drill>>(() => { try { return JSON.parse(localStorage.getItem(drillKey) || "{}"); } catch { return {}; } });
+  const setHwDrill = (id: string, patch: Partial<Drill>) => { setHwDrills((prev) => { const next = { ...prev, [id]: { ...(prev[id] ?? drillDefaults), ...patch } }; try { localStorage.setItem(drillKey, JSON.stringify(next)); } catch {} return next; }); };
+  type Tech = { minDoorThickness:number; maxDoorThickness:number; recommendedDoorThickness:number; hingeCountRule:string; mountingHeightTop:number; mountingHeightBottom:number; minDoorWidth:number; maxDoorWidth:number; notes:string; model3d:string };
+  const techDefaults: Tech = { minDoorThickness:16, maxDoorThickness:24, recommendedDoorThickness:18, hingeCountRule:"2 tot 900mm, 3 tot 1600mm, 4 tot 2000mm, 5 tot 2400mm deurhoogte; +1 bij deurbreedte >= 600mm", mountingHeightTop:100, mountingHeightBottom:100, minDoorWidth:300, maxDoorWidth:600, notes:"Controleer altijd de exacte Blum artikelspecificatie voor productie.", model3d:"71B3550" };
+  const techKey = `hw-tech:${orgId}`;
+  const [hwTech, setHwTech] = useState<Record<string, Tech>>(() => { try { return JSON.parse(localStorage.getItem(techKey) || "{}"); } catch { return {}; } });
+  const setTech = (id: string, patch: Partial<Tech>) => { setHwTech((prev) => { const next = { ...prev, [id]: { ...(prev[id] ?? techDefaults), ...patch } }; try { localStorage.setItem(techKey, JSON.stringify(next)); } catch {} return next; }); };
   const articles: Article[] = rows.data ?? [], sets = parts.data ?? [], map = useMemo(() => articleMap(articles), [articles]);
   if (!org) return null;
   if (!can("costs.view")) return <><PageHeader title={tr("Hardware & accessories")} /><p className="text-muted-foreground">{tr("Prices are hidden for your role.")}</p></>;
@@ -121,13 +140,29 @@ function Page() {
         </nav>
         <div className="min-w-0 space-y-3">
           <Input aria-label={tr("Search hardware")} placeholder={tr("Search by name or SKU")} value={search.q ?? ""} onChange={(e) => go({ q: e.target.value })} className="max-w-sm" />
+          {(cat === SETS || cat === "all" || cat === "hinge") && <Card className="overflow-hidden">
+            <div className="flex items-center justify-between gap-2 border-b px-4 py-3">
+              <div><h3 className="text-sm font-semibold">{tr("Combined hardware - Hinges")}</h3><p className="text-xs text-muted-foreground">{tr("Standard hinge combinations. Click to open details and 3D view.")}</p></div>
+              <Badge variant="secondary">{HINGE_COMBINATIONS.length}</Badge>
+            </div>
+            <div className="divide-y">
+              {HINGE_COMBINATIONS.map((c:any) => { const img = hwImages[c.id]; return <button key={c.id} type="button" className={`flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-muted/40 ${c.id === "comb_blum_110_onyx_h" ? "bg-primary/5" : ""}`} onClick={() => setHingeDetail(c.id)}>
+                <div className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-md border bg-muted/30">{img ? <img src={img} alt={tx(c.name)} className="h-full w-full object-cover" /> : <div className="text-[9px] text-muted-foreground text-center px-1">{c.finish === "onyx" ? "ONYX" : "Ni"}</div>}</div>
+                <div className="min-w-0 flex-1"><div className="flex items-center gap-2"><p className="truncate text-sm font-medium">{tx(c.name)}</p>{c.id === "comb_blum_110_onyx_h" && <Badge className="shrink-0">{tr("Standard")}</Badge>}</div><p className="truncate text-xs text-muted-foreground">{tx(c.article)}</p></div>
+                <span className="text-xs text-muted-foreground">{c.finish === "onyx" ? "ONYX" : "Nickel"}</span>
+              </button>; })}
+            </div>
+          </Card>}
+
           <Card className="overflow-x-auto">
             <Table>
-              <TableHeader><TableRow><TableHead>{tr("Name")}</TableHead><TableHead>{tr("SKU")}</TableHead><TableHead>{tr("Category")}</TableHead><TableHead className="text-right">{tr("Own price")}</TableHead><TableHead className="text-right">{tr("Price incl. sub-articles")}</TableHead><TableHead>{tr("Unit")}</TableHead><TableHead>{tr("Source")}</TableHead><TableHead className="sr-only">{tr("Actions")}</TableHead></TableRow></TableHeader>
+              <TableHeader><TableRow><TableHead className="w-14">{tr("Image")}</TableHead><TableHead>{tr("Name")}</TableHead><TableHead>{tr("SKU")}</TableHead><TableHead>{tr("Category")}</TableHead><TableHead className="text-right">{tr("Own price")}</TableHead><TableHead className="text-right">{tr("Price incl. sub-articles")}</TableHead><TableHead>{tr("Unit")}</TableHead><TableHead>{tr("Source")}</TableHead><TableHead className="sr-only">{tr("Actions")}</TableHead></TableRow></TableHeader>
               <TableBody>
                 {shown.map((a) => {
                   const sub = partsOf(a.id, sets), own = a.organization_id === orgId;
+                  const img = hwImages[a.id];
                   return <TableRow key={a.id}>
+                    <TableCell><div className="flex size-10 items-center justify-center overflow-hidden rounded-md border bg-muted/30">{img ? <img src={img} alt={tx(a.name)} className="h-full w-full object-cover" /> : <span className="text-[9px] text-muted-foreground">—</span>}</div></TableCell>
                     <TableCell className="min-w-56"><p className="font-medium">{tx(a.name)}{sub.length > 0 && <Badge variant="secondary" className="ml-2"><Layers className="size-3" /> {tr("Set of")} {tx(sub.length)}</Badge>}</p>
                       {sub.length > 0 && <p className="text-xs text-muted-foreground">{sub.map((p) => `${new Decimal(p.quantity).toString()} × ${map.get(p.part_id)?.name ?? "removed article"}`).join(" · ")}</p>}</TableCell>
                     <TableCell className="text-muted-foreground">{tx(a.sku) ?? "—"}</TableCell>
@@ -143,12 +178,59 @@ function Page() {
                     </TableCell>
                   </TableRow>;
                 })}
-                {!shown.length && <TableRow><TableCell colSpan={8} className="py-8 text-center text-muted-foreground">{rows.isLoading ? tr("Loading…") : articles.length ? tr("No articles match this search or category.") : tr("No hardware yet. Add your first article.")}</TableCell></TableRow>}
+                {!shown.length && <TableRow><TableCell colSpan={9} className="py-8 text-center text-muted-foreground">{rows.isLoading ? tr("Loading…") : articles.length ? tr("No articles match this search or category.") : tr("No hardware yet. Add your first article.")}</TableCell></TableRow>}
               </TableBody>
             </Table>
           </Card>
         </div>
       </div>
+
+      <Dialog open={!!hingeDetail} onOpenChange={(o) => { if (!o) setHingeDetail(null); }}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto overflow-x-hidden sm:max-w-5xl">
+          {(() => { const c:any = (HINGE_COMBINATIONS as any).find((x:any)=>x.id===hingeDetail); if(!c) return null; const img = hwImages[c.id]; const drill = { ...drillDefaults, ...(hwDrills[c.id] ?? {}) }; const tech = { ...techDefaults, ...(hwTech[c.id] ?? {}) }; const model = (tech.model3d || (String(c.system||"").includes("155") ? "71B7550" : "71B3550")) as "71B3550"|"71B7550";
+            return <>
+              <DialogHeader><DialogTitle>{tx(c.name)}</DialogTitle><DialogDescription>{tr("Combined hinge hardware (hinge + mounting plate + cover cap). Configure 3D, drill template and technical regulations.")}</DialogDescription></DialogHeader>
+              <Tabs defaultValue="overview" className="w-full">
+                <TabsList className="grid w-full grid-cols-3"><TabsTrigger value="overview">{tr("Overview / 3D")}</TabsTrigger><TabsTrigger value="drill">{tr("Drill template")}</TabsTrigger><TabsTrigger value="tech">{tr("Technical info")}</TabsTrigger></TabsList>
+                <TabsContent value="overview" className="space-y-3 mt-3">
+                  <HingePreview finish={c.finish} model={model} />
+                  <div className="grid grid-cols-2 gap-2 text-sm"><div><p className="text-xs text-muted-foreground">{tr("Finish")}</p><p>{c.finish === "onyx" ? "ONYX" : "Nickel"}</p></div><div><p className="text-xs text-muted-foreground">{tr("Plate")}</p><p>{tx(c.plate)}</p></div><div className="col-span-2"><p className="text-xs text-muted-foreground">{tr("Articles")}</p><p className="font-mono text-xs">{tx(c.article)}</p></div></div>
+                  <div className="grid gap-3 md:grid-cols-2">
+                    <div className="space-y-2 rounded-md border p-3"><p className="text-sm font-medium">{tr("3D model")}</p><Label className="text-xs text-muted-foreground">{tr("Model file")}</Label><Select value={model} onValueChange={(v)=>setTech(c.id,{model3d:v})}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="71B3550">71B3550 (110°)</SelectItem><SelectItem value="71B7550">71B7550 (155°)</SelectItem></SelectContent></Select></div>
+                    <div className="space-y-2 rounded-md border p-3"><p className="text-sm font-medium">{tr("List image")}</p><div className="flex items-center gap-3"><div className="flex size-16 items-center justify-center overflow-hidden rounded-md border bg-muted/30">{img ? <img src={img} alt={tx(c.name)} className="h-full w-full object-cover" /> : <span className="text-[10px] text-muted-foreground">{tr("No image")}</span>}</div><div className="flex flex-wrap gap-2"><label className="inline-flex cursor-pointer items-center rounded-md border px-3 py-2 text-sm hover:bg-muted"><input type="file" accept="image/*" className="hidden" onChange={(e)=>{ const f=e.target.files?.[0]; e.target.value=""; if(f) pickHwImage(c.id,f); }} />{tr("Upload image")}</label>{img && <Button variant="outline" onClick={() => saveHwImage(c.id, null)}>{tr("Remove image")}</Button>}</div></div></div>
+                  </div>
+                </TabsContent>
+                <TabsContent value="drill" className="mt-3">
+                  <div className="grid gap-3 lg:grid-cols-[280px_minmax(0,1fr)]">
+                    <div className="space-y-2 rounded-md bg-muted/20 p-3"><p className="text-xs font-medium">{tr("Drill settings (variables)")}</p>
+                      {([["edgeOffset","Edge offset (mm)"],["cupDia","Cup diameter Ø (mm)"],["cupDepth","Cup depth (mm)"],["tab","Tab K (mm)"],["screwSpacing","Screw spacing (mm)"],["plateHoleSpacing","Plate hole spacing (mm)"],["plateFrontOffset","Front offset (mm)"]] as const).map(([key,label]) => (
+                        <div key={key} className="grid grid-cols-[1fr_96px] items-center gap-2"><Label className="text-[11px] text-muted-foreground">{tr(label)}</Label><Input className="h-8 text-xs" type="number" step="0.5" value={(drill as any)[key]} onChange={(e)=>setHwDrill(c.id, { [key]: Number(e.target.value) } as any)} /></div>
+                      ))}
+                      <Button variant="outline" size="sm" className="w-full" onClick={()=>setHwDrills((prev)=>{ const next={...prev}; delete next[c.id]; try{localStorage.setItem(drillKey, JSON.stringify(next));}catch{} return next; })}>{tr("Reset defaults")}</Button>
+                    </div>
+                    <div className="min-w-0 overflow-x-auto rounded-md border p-2"><HingeDrillTemplate compact finish={c.finish} edgeOffset={drill.edgeOffset} cupDia={drill.cupDia} cupDepth={drill.cupDepth} tab={drill.tab} screwSpacing={drill.screwSpacing} plateHoleSpacing={drill.plateHoleSpacing} plateFrontOffset={drill.plateFrontOffset} /></div>
+                  </div>
+                </TabsContent>
+                <TabsContent value="tech" className="space-y-3 mt-3">
+                  <div className="grid gap-3 md:grid-cols-2">
+                    <div className="space-y-2 rounded-md border p-3"><p className="text-sm font-medium">{tr("Door / mounting regulations")}</p>
+                      <div className="grid grid-cols-2 gap-2">
+                        <div><Label className="text-xs">{tr("Min door thickness (mm)")}</Label><Input type="number" value={tech.minDoorThickness} onChange={(e)=>setTech(c.id,{minDoorThickness:Number(e.target.value)})} /></div>
+                        <div><Label className="text-xs">{tr("Max door thickness (mm)")}</Label><Input type="number" value={tech.maxDoorThickness} onChange={(e)=>setTech(c.id,{maxDoorThickness:Number(e.target.value)})} /></div>
+                        <div><Label className="text-xs">{tr("Recommended thickness (mm)")}</Label><Input type="number" value={tech.recommendedDoorThickness} onChange={(e)=>setTech(c.id,{recommendedDoorThickness:Number(e.target.value)})} /></div>
+                        <div><Label className="text-xs">{tr("Edge offset default (mm)")}</Label><Input type="number" value={drill.edgeOffset} onChange={(e)=>setHwDrill(c.id,{edgeOffset:Number(e.target.value)})} /></div>
+                        <div><Label className="text-xs">{tr("Top mounting height (mm)")}</Label><Input type="number" value={tech.mountingHeightTop} onChange={(e)=>setTech(c.id,{mountingHeightTop:Number(e.target.value)})} /></div>
+                        <div><Label className="text-xs">{tr("Bottom mounting height (mm)")}</Label><Input type="number" value={tech.mountingHeightBottom} onChange={(e)=>setTech(c.id,{mountingHeightBottom:Number(e.target.value)})} /></div>
+                      </div>
+                    </div>
+                    <div className="space-y-2 rounded-md border p-3"><p className="text-sm font-medium">{tr("Hinge count / regulations")}</p><Label className="text-xs">{tr("Rule")}</Label><textarea className="min-h-[96px] w-full rounded-md border bg-background px-3 py-2 text-sm" value={tech.hingeCountRule} onChange={(e)=>setTech(c.id,{hingeCountRule:e.target.value})} /><Label className="text-xs">{tr("Notes / technical info")}</Label><textarea className="min-h-[120px] w-full rounded-md border bg-background px-3 py-2 text-sm" value={tech.notes} onChange={(e)=>setTech(c.id,{notes:e.target.value})} /><Button variant="outline" size="sm" onClick={()=>setTech(c.id, techDefaults)}>{tr("Reset technical defaults")}</Button></div>
+                  </div>
+                </TabsContent>
+              </Tabs>
+            </>;
+          })()}
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={!!importRows} onOpenChange={(o) => { if (!o && !busy) setImportRows(null); }}>
         <DialogContent className="sm:max-w-2xl">
